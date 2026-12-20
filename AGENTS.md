@@ -17,9 +17,13 @@ General rules for this repository:
 - Prefer preserving the broad structure of the real
   `kubernetes-client/javascript` repository where that helps compatibility, but
   keep the fake implementation human-readable and editable.
-- The simulator is not currently trying to support init containers, ephemeral
-  containers, or Kubernetes' volumes / CSI subsystem. Keep new simulator work
-  scoped to regular containers unless a task explicitly changes that scope.
+- The simulator is not currently trying to support init containers or ephemeral
+  containers. Keep new simulator work scoped to regular containers unless a task
+  explicitly changes that scope.
+- Volumes are supported: ConfigMap, Secret, emptyDir, hostPath, local and
+  PersistentVolumeClaim volumes, dynamic provisioning, attach/detach, and
+  StatefulSets. There are no real CSI drivers: the pv controller plays the
+  external provisioner, and the attach-detach controller the attacher.
 - The simulator is not currently trying to support image pull secrets,
   credential providers, or private registry authentication. Preserve upstream
   call shapes around image pull credentials where useful for parity, but keep

@@ -130,11 +130,11 @@ export class StatefulSetController extends BaseImage {
 		try {
 			return await ctx.waitUntilKilled();
 		} finally {
-			this.trigger.close();
 			await this.stsInformer.stop();
 			await this.podInformer.stop();
 			await this.pvcInformer.stop();
 			await this.revInformer.stop();
+			this.trigger.close();
 			await workerPromise;
 		}
 	}
@@ -308,7 +308,7 @@ export class StatefulSetController extends BaseImage {
 						sts,
 						"Normal",
 						"SuccessfulDelete",
-						`delete Pod ${podName} in StatefulSet ${stsName} successful`,
+						`Delete Pod ${podName} in StatefulSet ${stsName} successful`,
 					);
 				} catch (error) {
 					if (!isNotFoundError(error)) {
@@ -358,7 +358,7 @@ export class StatefulSetController extends BaseImage {
 							sts,
 							"Normal",
 							"SuccessfulDelete",
-							`delete Pod ${podName} in StatefulSet ${stsName} successful`,
+							`Delete Pod ${podName} in StatefulSet ${stsName} successful`,
 						);
 					} catch (error) {
 						if (!isNotFoundError(error)) {
@@ -585,7 +585,7 @@ export class StatefulSetController extends BaseImage {
 						sts,
 						"Normal",
 						"SuccessfulCreate",
-						`create Claim ${claimName} Pod ${podName} in StatefulSet ${stsName} success`,
+						`Create Claim ${claimName} Pod ${podName} in StatefulSet ${stsName} success`,
 					);
 				} catch (error) {
 					if (!isConflictError(error)) {
@@ -779,7 +779,7 @@ export class StatefulSetController extends BaseImage {
 				sts,
 				"Normal",
 				"SuccessfulCreate",
-				`create Pod ${podName} in StatefulSet ${stsName} successful`,
+				`Create Pod ${podName} in StatefulSet ${stsName} successful`,
 			);
 			return created;
 		} catch (error) {

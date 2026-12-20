@@ -14,10 +14,12 @@ import { PV_PROTECTION_FINALIZER } from "../storage/persistentvolume.js";
 import { PVC_PROTECTION_FINALIZER } from "../storage/persistentvolumeclaim.js";
 import { BaseImage } from "./base.js";
 import {
+	BETA_STORAGE_PROVISIONER_ANNOTATION,
 	BIND_COMPLETED_ANNOTATION,
 	BOUND_BY_CONTROLLER_ANNOTATION,
 	PROVISIONED_BY_ANNOTATION,
 	SELECTED_NODE_ANNOTATION,
+	STORAGE_PROVISIONER_ANNOTATION,
 	resolveClaimStorageClassName,
 	selectSmallestMatchingPV,
 } from "./volume-helpers.js";
@@ -45,7 +47,8 @@ export class PVController extends BaseImage {
 	private scInformer: k8s.Informer<k8s.V1StorageClass> | undefined;
 	private podInformer: k8s.Informer<k8s.V1Pod> | undefined;
 	private readonly trigger = new Channel<void>(1);
-	private readonly recordedWaitingConsumer = new Set<string>();
+	/** Claim uid and event reason, so that going over a claim again does not repeat its events. */
+	private readonly reported = new Set<string>();
 
 	override async exec(ctx: ProcessContext, argv: readonly string[]): Promise<number> {
 		if (argv[0] !== "pv-controller") {
@@ -103,11 +106,11 @@ export class PVController extends BaseImage {
 		try {
 			return await ctx.waitUntilKilled();
 		} finally {
-			this.trigger.close();
 			await this.pvInformer.stop();
 			await this.pvcInformer.stop();
 			await this.scInformer.stop();
 			await this.podInformer.stop();
+			this.trigger.close();
 			await workerPromise;
 		}
 	}
@@ -183,7 +186,6 @@ export class PVController extends BaseImage {
 			if (!pvcName || pvc.metadata?.deletionTimestamp) {
 				continue;
 			}
-			const pvcKey = `${pvcNs}/${pvcName}`;
 			const effectiveScName = resolveClaimStorageClassName(pvc, scs);
 
 			// Stamp defaulted storageClassName if needed while still unbound.
@@ -204,6 +206,12 @@ export class PVController extends BaseImage {
 						pvc.status?.phase !== "Lost"
 					) {
 						await this.setPvcPhase(ctx, pvcNs, pvcName, "Lost");
+						await this.reportOnce(
+							pvc,
+							"Warning",
+							"ClaimLost",
+							"Bound claim has lost its PersistentVolume. Data on the volume is lost!",
+						);
 					}
 					continue;
 				}
@@ -231,15 +239,12 @@ export class PVController extends BaseImage {
 			const isWaitConsumer = sc?.volumeBindingMode === "WaitForFirstConsumer";
 			const selectedNodeName = pvc.metadata?.annotations?.[SELECTED_NODE_ANNOTATION];
 			if (isWaitConsumer && !selectedNodeName) {
-				if (!this.recordedWaitingConsumer.has(pvcKey)) {
-					this.recordedWaitingConsumer.add(pvcKey);
-					await this.events?.event(
-						pvc,
-						"Normal",
-						"WaitForFirstConsumer",
-						"waiting for first consumer to be created before binding",
-					);
-				}
+				await this.reportOnce(
+					pvc,
+					"Normal",
+					"WaitForFirstConsumer",
+					"waiting for first consumer to be created before binding",
+				);
 				continue;
 			}
 
@@ -254,20 +259,43 @@ export class PVController extends BaseImage {
 						pvs[idx] = boundPv;
 					}
 					await this.completeClaimBind(ctx, pvc, boundPv);
-					this.recordedWaitingConsumer.delete(pvcKey);
 				}
 				continue;
 			}
 
-			// Dynamic provisioning when StorageClass exists and has an active provisioner.
-			if (sc && sc.provisioner && sc.provisioner !== "kubernetes.io/no-provisioner") {
-				const provisionedPv = await this.provisionDynamicVolume(ctx, pvc, sc, selectedNodeName);
-				if (provisionedPv?.metadata?.name) {
-					pvByName.set(provisionedPv.metadata.name, provisionedPv);
-					pvs.push(provisionedPv);
-					await this.completeClaimBind(ctx, pvc, provisionedPv);
-					this.recordedWaitingConsumer.delete(pvcKey);
-				}
+			// No volume fits. Models pv_controller.go syncUnboundClaim and provisionClaim.
+			if (!effectiveScName) {
+				await this.reportOnce(
+					pvc,
+					"Normal",
+					"FailedBinding",
+					"no persistent volumes available for this claim and no storage class is set",
+				);
+				continue;
+			}
+			if (!sc) {
+				await this.reportOnce(
+					pvc,
+					"Warning",
+					"ProvisioningFailed",
+					`storageclass.storage.k8s.io "${effectiveScName}" not found`,
+				);
+				continue;
+			}
+			if (sc.provisioner.startsWith("kubernetes.io/")) {
+				await this.reportOnce(
+					pvc,
+					"Warning",
+					"ProvisioningFailed",
+					`no volume plugin matched name: ${sc.provisioner}`,
+				);
+				continue;
+			}
+			const provisionedPv = await this.provisionDynamicVolume(ctx, pvc, sc, selectedNodeName);
+			if (provisionedPv?.metadata?.name) {
+				pvByName.set(provisionedPv.metadata.name, provisionedPv);
+				pvs.push(provisionedPv);
+				await this.completeClaimBind(ctx, pvc, provisionedPv);
 			}
 		}
 
@@ -311,6 +339,20 @@ export class PVController extends BaseImage {
 				}
 			}
 		}
+	}
+
+	private async reportOnce(
+		pvc: k8s.V1PersistentVolumeClaim,
+		type: "Normal" | "Warning",
+		reason: string,
+		message: string,
+	): Promise<void> {
+		const key = `${pvc.metadata?.uid ?? ""}/${reason}`;
+		if (this.reported.has(key)) {
+			return;
+		}
+		this.reported.add(key);
+		await this.events?.event(pvc, type, reason, message);
 	}
 
 	private async bindPvToClaim(
@@ -358,7 +400,6 @@ export class PVController extends BaseImage {
 		const name = pvc.metadata?.name ?? "";
 		const namespace = pvc.metadata?.namespace ?? "default";
 		const pvName = pv.metadata?.name ?? "";
-		let boundClaim: k8s.V1PersistentVolumeClaim | undefined;
 		await retryConflicts(ctx, async () => {
 			const latest = await ctx.api.corev1.readNamespacedPersistentVolumeClaim({
 				name,
@@ -386,20 +427,12 @@ export class PVController extends BaseImage {
 				accessModes: [...(pv.spec?.accessModes ?? [])],
 				capacity: { ...(pv.spec?.capacity ?? {}) },
 			};
-			boundClaim = await ctx.api.corev1.replaceNamespacedPersistentVolumeClaimStatus({
+			await ctx.api.corev1.replaceNamespacedPersistentVolumeClaimStatus({
 				name,
 				namespace,
 				body: saved,
 			});
 		});
-		if (boundClaim) {
-			await this.events?.event(
-				boundClaim,
-				"Normal",
-				"Bound",
-				`Successfully bound claim ${namespace}/${name} to volume ${pvName}`,
-			);
-		}
 	}
 
 	private async provisionDynamicVolume(
@@ -419,6 +452,45 @@ export class PVController extends BaseImage {
 				throw error;
 			}
 		}
+
+		// The controller asks for a volume by annotating the claim, and the driver's
+		// own provisioner, a separate program, makes it. Both are played here, each
+		// under its own name.
+		await retryConflicts(ctx, async () => {
+			const latest = await ctx.api.corev1.readNamespacedPersistentVolumeClaim({
+				name: pvcName,
+				namespace: pvcNs,
+			});
+			latest.metadata ??= {};
+			latest.metadata.annotations = {
+				...latest.metadata.annotations,
+				[STORAGE_PROVISIONER_ANNOTATION]: sc.provisioner,
+				[BETA_STORAGE_PROVISIONER_ANNOTATION]: sc.provisioner,
+			};
+			await ctx.api.corev1.replaceNamespacedPersistentVolumeClaim({
+				name: pvcName,
+				namespace: pvcNs,
+				body: latest,
+			});
+		});
+		await this.reportOnce(
+			pvc,
+			"Normal",
+			"ExternalProvisioning",
+			`Waiting for a volume to be created either by the external provisioner '${sc.provisioner}' or manually by the system administrator. If volume creation is delayed, please verify that the provisioner is running and correctly registered.`,
+		);
+		const provisioner = new EventRecorderImpl({
+			ctx,
+			api: ctx.api.corev1,
+			component: sc.provisioner,
+			timestampFormat: "eventTime",
+		});
+		await provisioner.event(
+			pvc,
+			"Normal",
+			"Provisioning",
+			`External provisioner is provisioning volume for claim "${pvcNs}/${pvcName}"`,
+		);
 
 		const requestedStorage = pvc.spec?.resources?.requests?.["storage"] ?? "1Gi";
 		const isHostPathType =
@@ -497,11 +569,11 @@ export class PVController extends BaseImage {
 			body: created,
 		});
 
-		await this.events?.event(
+		await provisioner.event(
 			pvc,
 			"Normal",
 			"ProvisioningSucceeded",
-			`Successfully provisioned volume ${pvName} using ${sc.provisioner}`,
+			`Successfully provisioned volume ${pvName}`,
 		);
 		return boundPv;
 	}

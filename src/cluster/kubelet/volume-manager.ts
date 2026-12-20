@@ -34,6 +34,16 @@ export interface MountedVolumeInfo {
 	pvName?: string;
 }
 
+/** Not attached yet. The kubelet only waits for this: it is no event. */
+class VolumeNotAttachedError extends Error {}
+
+/** The claim cannot be turned into a volume, so there is nothing to mount yet. */
+class ClaimProcessingError extends Error {
+	constructor(namespace: string, claimName: string, reason: string) {
+		super(`error processing PVC ${namespace}/${claimName}: ${reason}`);
+	}
+}
+
 export function pvRequiresVolumeAttachment(pv: V1PersistentVolume): boolean {
 	if (pv.spec?.hostPath || pv.spec?.local || pv.spec?.nfs) {
 		return false;
@@ -109,14 +119,26 @@ export class KubeletVolumeManager {
 			const [info, err] = await this.setupVolume(ctx, pod, podUID, volume);
 			if (err || !info) {
 				const reasonErr = err ?? new Error(`failed to set up volume "${volume.name}"`);
-				void this.recorder.eventf(
-					pod,
-					"Warning",
-					"FailedMount",
-					"MountVolume.SetUp failed for volume %q : %s",
-					volume.name,
-					reasonErr.message,
-				);
+				if (reasonErr instanceof ClaimProcessingError) {
+					void this.recorder.eventf(
+						pod,
+						"Warning",
+						"FailedMount",
+						"Unable to attach or mount volumes: unmounted volumes=[%s], unattached volumes=[], failed to process volumes=[%s]: %s",
+						volume.name,
+						volume.name,
+						reasonErr.message,
+					);
+				} else if (!(reasonErr instanceof VolumeNotAttachedError)) {
+					void this.recorder.eventf(
+						pod,
+						"Warning",
+						"FailedMount",
+						"MountVolume.SetUp failed for volume %q : %s",
+						volume.name,
+						reasonErr.message,
+					);
+				}
 				return new Error(`${volumeNotReadyErrorMsg}: ${reasonErr.message}`, {
 					cause: reasonErr,
 				});
@@ -376,20 +398,34 @@ export class KubeletVolumeManager {
 				});
 			} catch (error) {
 				if (isNotFoundError(error)) {
-					return [undefined, new Error(`persistentvolumeclaim "${claimName}" not found`)];
+					return [
+						undefined,
+						new ClaimProcessingError(
+							namespace,
+							claimName,
+							`failed to fetch PVC from API server: persistentvolumeclaims "${claimName}" not found`,
+						),
+					];
 				}
 				return [undefined, error instanceof Error ? error : new Error(String(error))];
 			}
 			const pvName = pvc.spec?.volumeName;
 			if (pvc.status?.phase !== "Bound" || !pvName) {
-				return [undefined, new Error(`persistentvolumeclaim "${claimName}" is not bound`)];
+				return [undefined, new ClaimProcessingError(namespace, claimName, "PVC is not bound")];
 			}
 			let pv;
 			try {
 				pv = await this.kubeClient.corev1.readPersistentVolume({ name: pvName });
 			} catch (error) {
 				if (isNotFoundError(error)) {
-					return [undefined, new Error(`persistentvolume "${pvName}" not found`)];
+					return [
+						undefined,
+						new ClaimProcessingError(
+							namespace,
+							claimName,
+							`failed to fetch PV ${pvName} from API server: persistentvolumes "${pvName}" not found`,
+						),
+					];
 				}
 				return [undefined, error instanceof Error ? error : new Error(String(error))];
 			}
@@ -399,7 +435,7 @@ export class KubeletVolumeManager {
 				if (!attached) {
 					return [
 						undefined,
-						new Error(
+						new VolumeNotAttachedError(
 							`volume "${pvName}" is not yet attached to node "${this.nodeName}" via VolumeAttachment`,
 						),
 					];
@@ -509,7 +545,7 @@ export class KubeletVolumeManager {
 					}
 					return [
 						undefined,
-						new Error(`non-existent config key "${item.key}" in configmap "${name}"`),
+						new Error(`configmap references non-existent config key: ${item.key}`),
 					];
 				}
 				if (item.path.startsWith("/") || item.path.split("/").includes("..")) {
@@ -563,10 +599,7 @@ export class KubeletVolumeManager {
 					if (optional) {
 						continue;
 					}
-					return [
-						undefined,
-						new Error(`non-existent secret key "${item.key}" in secret "${name}"`),
-					];
+					return [undefined, new Error(`references non-existent secret key: ${item.key}`)];
 				}
 				if (item.path.startsWith("/") || item.path.split("/").includes("..")) {
 					return [undefined, new Error(`invalid item path "${item.path}"`)];

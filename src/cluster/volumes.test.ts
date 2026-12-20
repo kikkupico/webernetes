@@ -562,7 +562,8 @@ both.describe(
 						(e) =>
 							e.involvedObject?.name === "consumer-node2" &&
 							e.reason === "FailedAttachVolume" &&
-							(e.message ?? "").includes("Multi-Attach error"),
+							(e.message ?? "").startsWith("Multi-Attach error for volume") &&
+							(e.message ?? "").endsWith("Volume is already used by pod(s) consumer-node1"),
 					);
 					expect(multiAttach).toBe(true);
 				});
@@ -857,8 +858,8 @@ both.describe(
 					const failed = events.items.find(
 						(e) => e.involvedObject?.name === "plain" && e.reason === "FailedScheduling",
 					);
-					expect(failed?.message).toContain(
-						"had untolerated taint {node.kubernetes.io/unreachable: }",
+					expect(failed?.message).toBe(
+						"0/3 nodes are available: 3 node(s) had untolerated taint(s).",
 					);
 				}, FAST_WAIT);
 				const plain = await cluster.api.corev1.readNamespacedPod({
@@ -869,6 +870,91 @@ both.describe(
 
 				await setTaints(undefined);
 				await waitForPodReady(cluster, "plain");
+			} finally {
+				await cluster.close();
+			}
+		});
+
+		it("detaches a volume from a dead node only after the pod is gone and the wait for its unmount is over", async () => {
+			const cluster = new Cluster({ seed: 107, maxWaitForVolumeUnmountMs: 1_500 });
+			await cluster.init();
+			try {
+				const usesClaim = (name: string, nodeName: string) => ({
+					namespace: "default",
+					body: {
+						metadata: { name },
+						spec: {
+							nodeName,
+							volumes: [{ name: "data", persistentVolumeClaim: { claimName: "disk" } }],
+							containers: [
+								{
+									name: "app",
+									image: "busybox:latest",
+									command: ["sleep", "3600"],
+									volumeMounts: [{ name: "data", mountPath: "/data" }],
+								},
+							],
+						},
+					},
+				});
+				const messages = async (podName: string) =>
+					(await cluster.api.corev1.listNamespacedEvent({ namespace: "default" })).items
+						.filter((e) => e.involvedObject?.name === podName)
+						.map((e) => `${e.reason}: ${e.message}`);
+				await cluster.api.storagev1.createStorageClass({
+					body: { metadata: { name: "csi" }, provisioner: "csi.example.com" },
+				});
+				const claim = await cluster.api.corev1.createNamespacedPersistentVolumeClaim({
+					namespace: "default",
+					body: {
+						metadata: { name: "disk" },
+						spec: {
+							storageClassName: "csi",
+							accessModes: ["ReadWriteOnce"],
+							resources: { requests: { storage: "1Gi" } },
+						},
+					},
+				});
+				const volume = `pvc-${claim.metadata?.uid}`;
+				await cluster.api.corev1.createNamespacedPod(usesClaim("old", "node-2"));
+				await waitForPodReady(cluster, "old");
+				expect(await messages("old")).toContain(
+					`SuccessfulAttachVolume: AttachVolume.Attach succeeded for volume "${volume}" `,
+				);
+
+				// the node dies and is found out (not node-1: the control plane runs there)
+				await cluster.servers.find((s) => s.name === "node-2")?.close();
+				await retryConflicts(cluster.ctx, async () => {
+					const node = await cluster.api.corev1.readNode({ name: "node-2" });
+					const ready = node.status?.conditions?.find((c) => c.type === "Ready");
+					Object.assign(ready ?? {}, { status: "Unknown" });
+					await cluster.api.corev1.replaceNode({ name: "node-2", body: node });
+				});
+				await cluster.api.corev1.deleteNamespacedPod({ name: "old", namespace: "default" });
+				await cluster.api.corev1.createNamespacedPod(usesClaim("new", "node-3"));
+
+				const attachedTo = async () =>
+					(await cluster.api.storagev1.listVolumeAttachment()).items.map((va) => va.spec.nodeName);
+				// Terminating there for good, the old pod keeps its volume however long that takes
+				cluster.clock.step(5_000);
+				await waitFor(async () => {
+					expect(await messages("new")).toContain(
+						`FailedAttachVolume: Multi-Attach error for volume "${volume}" Volume is already used by pod(s) old`,
+					);
+				}, FAST_WAIT);
+				expect(await attachedTo()).toEqual(["node-2"]);
+
+				// force-deleted, it starts the wait
+				await cluster.api.corev1.deleteNamespacedPod({
+					name: "old",
+					namespace: "default",
+					gracePeriodSeconds: 0,
+				});
+				const start = cluster.clock.nowMs();
+				await waitForPodReady(cluster, "new");
+				expect(cluster.clock.nowMs() - start).toBeGreaterThanOrEqual(1_500);
+				expect(await attachedTo()).toEqual(["node-3"]);
+				expect((await messages("new")).filter((m) => m.startsWith("FailedMount"))).toEqual([]);
 			} finally {
 				await cluster.close();
 			}

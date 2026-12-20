@@ -199,6 +199,8 @@ kubernetes.describe("Pods", (context) => {
 			},
 		});
 		const namespace = await getTestNamespace();
+		// a pod on no node yet would be deleted at once
+		await waitForPodReady("graceful-delete-test");
 
 		const deleted = await core.deleteNamespacedPod({
 			name: "graceful-delete-test",

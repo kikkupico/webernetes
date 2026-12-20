@@ -43,11 +43,65 @@ function toleratesTaint(toleration: k8s.V1Toleration, taint: k8s.V1Taint): boole
 
 // Models the filter of pkg/scheduler/framework/plugins/tainttoleration: only
 // NoSchedule and NoExecute taints keep a pod off a node.
-function findUntoleratedTaint(node: k8s.V1Node, pod: V1Pod): k8s.V1Taint | undefined {
-	return (node.spec?.taints ?? []).find(
+function hasUntoleratedTaint(node: k8s.V1Node, pod: V1Pod): boolean {
+	return (node.spec?.taints ?? []).some(
 		(taint) =>
 			(taint.effect === "NoSchedule" || taint.effect === "NoExecute") &&
 			!(pod.spec?.tolerations ?? []).some((toleration) => toleratesTaint(toleration, taint)),
+	);
+}
+
+interface PodVolumeClaims {
+	/** The volume each bound claim names; undefined where that volume does not exist. */
+	bound: Array<k8s.V1PersistentVolume | undefined>;
+	/** Unbound claims whose class is WaitForFirstConsumer. */
+	delayed: Array<{ claim: k8s.V1PersistentVolumeClaim; storageClass: k8s.V1StorageClass }>;
+	volumes: k8s.V1PersistentVolume[];
+}
+
+/**
+ * Why the pod cannot go on this node, in the words of the first scheduler plugin
+ * that rejects it; empty if it can. The order is that of the default plugins:
+ * NodeUnschedulable, TaintToleration, NodeAffinity, VolumeBinding.
+ */
+function unfitReasons(pod: V1Pod, node: k8s.V1Node, claims: PodVolumeClaims): string[] {
+	if (node.spec?.unschedulable) {
+		return ["node(s) were unschedulable"];
+	}
+	if (hasUntoleratedTaint(node, pod)) {
+		return ["node(s) had untolerated taint(s)"];
+	}
+	const labels = effectiveNodeLabels(node);
+	if (Object.entries(pod.spec?.nodeSelector ?? {}).some(([key, value]) => labels[key] !== value)) {
+		return ["node(s) didn't match Pod's node affinity/selector"];
+	}
+	if (claims.bound.includes(undefined)) {
+		return ["node(s) unavailable due to one or more pvc(s) bound to non-existent pv(s)"];
+	}
+	const reasons: string[] = [];
+	if (!claims.bound.every((pv) => nodeMatchesVolumeNodeAffinity(node, pv?.spec?.nodeAffinity))) {
+		reasons.push("node(s) didn't match PersistentVolume's node affinity");
+	}
+	if (!claims.delayed.every((delayed) => canBindOnNode(delayed, node, claims.volumes))) {
+		reasons.push("node(s) didn't find available persistent volumes to bind");
+	}
+	return reasons;
+}
+
+function canBindOnNode(
+	{ claim, storageClass }: PodVolumeClaims["delayed"][number],
+	node: k8s.V1Node,
+	volumes: readonly k8s.V1PersistentVolume[],
+): boolean {
+	const selectedNode = claim.metadata?.annotations?.[SELECTED_NODE_ANNOTATION];
+	if (selectedNode) {
+		return selectedNode === node.metadata?.name;
+	}
+	const className = storageClass.metadata?.name ?? "";
+	return (
+		volumes.some((pv) => pvMatchesClaim(pv, claim, className, node)) ||
+		(storageClass.provisioner !== "kubernetes.io/no-provisioner" &&
+			nodeMatchesAllowedTopologies(node, storageClass.allowedTopologies))
 	);
 }
 
@@ -265,174 +319,38 @@ export class Scheduler extends BaseImage {
 		const allNodes = (await ctx.api.corev1.listNode()).items.filter((n) =>
 			Boolean(n.metadata?.name),
 		);
-		if (allNodes.length === 0) {
-			return {
-				nodeName: undefined,
-				waitConsumerClaims: [],
-				failureMessage: "0/0 nodes are available: no nodes available to schedule pods.",
-			};
-		}
-
-		let candidates = allNodes.filter((n) => !n.spec?.unschedulable);
-		if (candidates.length === 0) {
-			return {
-				nodeName: undefined,
-				waitConsumerClaims: [],
-				failureMessage: `0/${allNodes.length} nodes are available: ${allNodes.length} node(s) were unschedulable.`,
-			};
-		}
-
-		// Filter by taints: node.spec.taints the pod does not tolerate.
-		const untolerated = new Map<string, number>();
-		const unschedulableCount = allNodes.length - candidates.length;
-		candidates = candidates.filter((node) => {
-			const taint = findUntoleratedTaint(node, pod);
-			if (!taint) {
-				return true;
-			}
-			const reason = `node(s) had untolerated taint {${taint.key}: ${taint.value ?? ""}}`;
-			untolerated.set(reason, (untolerated.get(reason) ?? 0) + 1);
-			return false;
+		const fail = (failureMessage: string) => ({
+			nodeName: undefined,
+			waitConsumerClaims: [],
+			failureMessage,
 		});
-		if (candidates.length === 0) {
-			const reasons = [...untolerated].map(([reason, count]) => `${count} ${reason}`);
-			if (unschedulableCount > 0) {
-				reasons.push(`${unschedulableCount} node(s) were unschedulable`);
-			}
-			return {
-				nodeName: undefined,
-				waitConsumerClaims: [],
-				failureMessage: `0/${allNodes.length} nodes are available: ${reasons.sort().join(", ")}.`,
-			};
+		if (allNodes.length === 0) {
+			return fail("no nodes available to schedule pods");
+		}
+		const prefix = `0/${allNodes.length} nodes are available:`;
+
+		const [claims, claimsErr] = await this.podVolumeClaims(ctx, pod);
+		if (claimsErr !== undefined) {
+			return fail(`${prefix} ${claimsErr}.`);
 		}
 
-		// Filter by pod.spec.nodeSelector if specified.
-		if (pod.spec?.nodeSelector && Object.keys(pod.spec.nodeSelector).length > 0) {
-			const selectorEntries = Object.entries(pod.spec.nodeSelector);
-			candidates = candidates.filter((node) => {
-				const labels = effectiveNodeLabels(node);
-				return selectorEntries.every(([k, v]) => labels[k] === v);
-			});
-			if (candidates.length === 0) {
-				return {
-					nodeName: undefined,
-					waitConsumerClaims: [],
-					failureMessage: `0/${allNodes.length} nodes are available: ${allNodes.length} node(s) didn't match Pod's node affinity/selector.`,
-				};
+		// Models pkg/scheduler/framework/types.go FitError: how many nodes each reason ruled out.
+		const reasonCounts = new Map<string, number>();
+		const candidateNames: string[] = [];
+		for (const node of allNodes) {
+			const reasons = unfitReasons(pod, node, claims);
+			for (const reason of reasons) {
+				reasonCounts.set(reason, (reasonCounts.get(reason) ?? 0) + 1);
+			}
+			if (reasons.length === 0) {
+				candidateNames.push(node.metadata?.name ?? "");
 			}
 		}
-
-		const pvcVolumes = (pod.spec?.volumes ?? []).filter(
-			(v) => v.persistentVolumeClaim !== undefined,
-		);
-		const waitConsumerClaims: string[] = [];
-
-		if (pvcVolumes.length > 0) {
-			const namespace = pod.metadata?.namespace ?? "default";
-			const [pvsRes, scsRes] = await Promise.all([
-				ctx.api.corev1.listPersistentVolume(),
-				ctx.api.storagev1.listStorageClass(),
-			]);
-			const pvs = pvsRes.items;
-			const scs = scsRes.items;
-			const pvByName = new Map(
-				pvs.filter((pv) => Boolean(pv.metadata?.name)).map((pv) => [pv.metadata?.name ?? "", pv]),
-			);
-			const scByName = new Map(
-				scs.filter((sc) => Boolean(sc.metadata?.name)).map((sc) => [sc.metadata?.name ?? "", sc]),
-			);
-
-			for (const vol of pvcVolumes) {
-				const claimName = vol.persistentVolumeClaim?.claimName ?? "";
-				let pvc: k8s.V1PersistentVolumeClaim;
-				try {
-					pvc = await ctx.api.corev1.readNamespacedPersistentVolumeClaim({
-						name: claimName,
-						namespace,
-					});
-				} catch (error) {
-					if (isNotFoundError(error)) {
-						return {
-							nodeName: undefined,
-							waitConsumerClaims: [],
-							failureMessage: `persistentvolumeclaim "${claimName}" not found`,
-						};
-					}
-					throw error;
-				}
-
-				if (pvc.metadata?.deletionTimestamp) {
-					return {
-						nodeName: undefined,
-						waitConsumerClaims: [],
-						failureMessage: `persistentvolumeclaim "${claimName}" is being deleted`,
-					};
-				}
-
-				if (pvc.status?.phase === "Bound" && pvc.spec?.volumeName) {
-					const pv = pvByName.get(pvc.spec.volumeName);
-					if (!pv) {
-						return {
-							nodeName: undefined,
-							waitConsumerClaims: [],
-							failureMessage: `persistentvolume "${pvc.spec.volumeName}" not found`,
-						};
-					}
-					candidates = candidates.filter((node) =>
-						nodeMatchesVolumeNodeAffinity(node, pv.spec?.nodeAffinity),
-					);
-					if (candidates.length === 0) {
-						return {
-							nodeName: undefined,
-							waitConsumerClaims: [],
-							failureMessage: `0/${allNodes.length} nodes are available: ${allNodes.length} node(s) had volume node affinity conflict.`,
-						};
-					}
-					continue;
-				}
-
-				// Unbound PVC: check if WaitForFirstConsumer.
-				const effectiveScName = resolveClaimStorageClassName(pvc, scs);
-				const sc = effectiveScName ? scByName.get(effectiveScName) : undefined;
-				if (sc?.volumeBindingMode === "WaitForFirstConsumer") {
-					const existingSelected = pvc.metadata?.annotations?.[SELECTED_NODE_ANNOTATION];
-					if (existingSelected) {
-						candidates = candidates.filter((n) => n.metadata?.name === existingSelected);
-					} else {
-						candidates = candidates.filter((node) => {
-							const hasStaticPv = pvs.some((pv) => pvMatchesClaim(pv, pvc, effectiveScName, node));
-							if (hasStaticPv) {
-								return true;
-							}
-							if (sc.provisioner && sc.provisioner !== "kubernetes.io/no-provisioner") {
-								return nodeMatchesAllowedTopologies(node, sc.allowedTopologies);
-							}
-							return false;
-						});
-					}
-					if (candidates.length === 0) {
-						return {
-							nodeName: undefined,
-							waitConsumerClaims: [],
-							failureMessage: `0/${allNodes.length} nodes are available: ${allNodes.length} node(s) didn't find available persistent volumes to bind.`,
-						};
-					}
-					if (!waitConsumerClaims.includes(claimName)) {
-						waitConsumerClaims.push(claimName);
-					}
-					continue;
-				}
-
-				// Immediate mode PVC that is still Pending.
-				return {
-					nodeName: undefined,
-					waitConsumerClaims: [],
-					failureMessage: `0/${allNodes.length} nodes are available: persistentvolumeclaim "${claimName}" is not bound.`,
-				};
-			}
+		if (candidateNames.length === 0) {
+			const counted = [...reasonCounts].map(([reason, count]) => `${count} ${reason}`);
+			return fail(`${prefix} ${counted.sort().join(", ")}.`);
 		}
 
-		const candidateNames = candidates.map((n) => n.metadata?.name ?? "");
 		const podCountsByNode = await this.nonSystemPodCountsByNode(ctx, candidateNames);
 		let bestName = candidateNames[0] ?? "";
 		let bestCount = podCountsByNode.get(bestName) ?? 0;
@@ -443,7 +361,68 @@ export class Scheduler extends BaseImage {
 				bestCount = nodeCount;
 			}
 		}
-		return { nodeName: bestName, waitConsumerClaims };
+		return {
+			nodeName: bestName,
+			waitConsumerClaims: claims.delayed.map(({ claim }) => claim.metadata?.name ?? ""),
+		};
+	}
+
+	// Models pkg/scheduler/framework/plugins/volumebinding PreFilter: problems with
+	// the pod's claims that rule out every node alike.
+	private async podVolumeClaims(
+		ctx: ProcessContext,
+		pod: V1Pod,
+	): Promise<[claims: PodVolumeClaims, err: undefined] | [claims: undefined, err: string]> {
+		const claims: PodVolumeClaims = { bound: [], delayed: [], volumes: [] };
+		const claimNames = new Set(
+			(pod.spec?.volumes ?? []).flatMap((v) => v.persistentVolumeClaim?.claimName ?? []),
+		);
+		if (claimNames.size === 0) {
+			return [claims, undefined];
+		}
+		const namespace = pod.metadata?.namespace ?? "default";
+		const found: k8s.V1PersistentVolumeClaim[] = [];
+		for (const name of claimNames) {
+			let claim: k8s.V1PersistentVolumeClaim;
+			try {
+				claim = await ctx.api.corev1.readNamespacedPersistentVolumeClaim({ name, namespace });
+			} catch (error) {
+				if (isNotFoundError(error)) {
+					return [undefined, `persistentvolumeclaim "${name}" not found`];
+				}
+				throw error;
+			}
+			if (claim.status?.phase === "Lost") {
+				return [
+					undefined,
+					`persistentvolumeclaim "${name}" bound to non-existent persistentvolume "${claim.spec?.volumeName ?? ""}"`,
+				];
+			}
+			if (claim.metadata?.deletionTimestamp) {
+				return [undefined, `persistentvolumeclaim "${name}" is being deleted`];
+			}
+			found.push(claim);
+		}
+
+		const [volumes, storageClasses] = await Promise.all([
+			ctx.api.corev1.listPersistentVolume(),
+			ctx.api.storagev1.listStorageClass(),
+		]);
+		claims.volumes = volumes.items;
+		for (const claim of found) {
+			if (claim.status?.phase === "Bound" && claim.spec?.volumeName) {
+				const volumeName = claim.spec.volumeName;
+				claims.bound.push(volumes.items.find((pv) => pv.metadata?.name === volumeName));
+				continue;
+			}
+			const className = resolveClaimStorageClassName(claim, storageClasses.items);
+			const storageClass = storageClasses.items.find((sc) => sc.metadata?.name === className);
+			if (claim.spec?.volumeName || storageClass?.volumeBindingMode !== "WaitForFirstConsumer") {
+				return [undefined, "pod has unbound immediate PersistentVolumeClaims"];
+			}
+			claims.delayed.push({ claim, storageClass });
+		}
+		return [claims, undefined];
 	}
 
 	private async stampSelectedNodeOnClaim(

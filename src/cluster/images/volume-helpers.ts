@@ -18,6 +18,8 @@ export const SELECTED_NODE_ANNOTATION = "volume.kubernetes.io/selected-node";
 export const BIND_COMPLETED_ANNOTATION = "pv.kubernetes.io/bind-completed";
 export const BOUND_BY_CONTROLLER_ANNOTATION = "pv.kubernetes.io/bound-by-controller";
 export const PROVISIONED_BY_ANNOTATION = "pv.kubernetes.io/provisioned-by";
+export const STORAGE_PROVISIONER_ANNOTATION = "volume.kubernetes.io/storage-provisioner";
+export const BETA_STORAGE_PROVISIONER_ANNOTATION = "volume.beta.kubernetes.io/storage-provisioner";
 export const DEFAULT_SC_ANNOTATION = "storageclass.kubernetes.io/is-default-class";
 export const BETA_DEFAULT_SC_ANNOTATION = "storageclass.beta.kubernetes.io/is-default-class";
 

@@ -1306,6 +1306,11 @@ function podDeletionGracePeriodSeconds(
 	request: CoreV1ApiDeleteNamespacedPodRequest,
 	pod: V1Pod | undefined,
 ): number {
+	// Models pkg/registry/core/pod/strategy.go CheckGracefulDelete: no kubelet has
+	// the pod, or nothing in it runs any more, so there is nothing to wait for.
+	if (pod && (!pod.spec?.nodeName || ["Failed", "Succeeded"].includes(pod.status?.phase ?? ""))) {
+		return 0;
+	}
 	return (
 		request.gracePeriodSeconds ??
 		request.body?.gracePeriodSeconds ??

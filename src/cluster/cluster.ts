@@ -112,6 +112,12 @@ export interface ClusterOptions {
 	 * the simulator defaults.
 	 */
 	kubeletConfiguration?: Partial<KubeletConfiguration>;
+	/**
+	 * How long the attach-detach controller waits for a node that is not Ready to
+	 * unmount a volume before it detaches the volume anyway. Defaults to
+	 * Kubernetes' 6 minutes.
+	 */
+	maxWaitForVolumeUnmountMs?: number;
 }
 
 export type {
@@ -151,6 +157,7 @@ export class Cluster extends EventEmitter {
 	readonly imageRegistry: ImageRegistry;
 	readonly serviceCIDR: string | undefined;
 	readonly nodePortRange: NodePortRange;
+	readonly maxWaitForVolumeUnmountMs: number;
 	readonly dnsServiceIp = "10.96.0.10";
 	readonly ctx: context.Context;
 	private readonly cancelContext: context.CancelFunc;
@@ -170,6 +177,7 @@ export class Cluster extends EventEmitter {
 		this.etcd = new Etcd(this.ctx);
 		this.serviceCIDR = options.serviceCIDR;
 		this.nodePortRange = options.nodePortRange ?? DEFAULT_NODE_PORT_RANGE;
+		this.maxWaitForVolumeUnmountMs = options.maxWaitForVolumeUnmountMs ?? 6 * 60 * 1000;
 		this.kubeConfig = new k8s.KubeConfig({
 			ctx: this.ctx,
 			etcd: this.etcd,

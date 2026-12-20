@@ -1997,7 +1997,9 @@ export class Kubelet implements RuntimeHelper, PodDeletionSafetyProvider {
 				}
 				return [
 					undefined,
-					error instanceof Error ? error : new Error(`configmap "${name}" not found`),
+					isNotFoundError(error) || !(error instanceof Error)
+						? new Error(`configmap "${name}" not found`)
+						: error,
 				];
 			}
 		};
@@ -2023,7 +2025,9 @@ export class Kubelet implements RuntimeHelper, PodDeletionSafetyProvider {
 				}
 				return [
 					undefined,
-					error instanceof Error ? error : new Error(`secret "${name}" not found`),
+					isNotFoundError(error) || !(error instanceof Error)
+						? new Error(`secret "${name}" not found`)
+						: error,
 				];
 			}
 		};
