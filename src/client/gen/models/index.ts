@@ -223,6 +223,7 @@ export * from "./V1StorageOSPersistentVolumeSource.js";
 export * from "./V1StorageOSVolumeSource.js";
 export * from "./V1Sysctl.js";
 export * from "./V1TCPSocketAction.js";
+export * from "./V1Taint.js";
 export * from "./V1Toleration.js";
 export * from "./V1TopologySelectorLabelRequirement.js";
 export * from "./V1TopologySelectorTerm.js";

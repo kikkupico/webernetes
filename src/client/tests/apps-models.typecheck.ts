@@ -241,6 +241,7 @@ export type ModelCompatibility = [
 	Assert<IsMutuallyAssignable<Fake.V1StorageOSVolumeSource, Real.V1StorageOSVolumeSource>>,
 	Assert<IsMutuallyAssignable<Fake.V1Sysctl, Real.V1Sysctl>>,
 	Assert<IsMutuallyAssignable<Fake.V1TCPSocketAction, Real.V1TCPSocketAction>>,
+	Assert<IsMutuallyAssignable<Fake.V1Taint, Real.V1Taint>>,
 	Assert<IsMutuallyAssignable<Fake.V1Toleration, Real.V1Toleration>>,
 	Assert<IsMutuallyAssignable<Fake.V1TopologySpreadConstraint, Real.V1TopologySpreadConstraint>>,
 	Assert<IsMutuallyAssignable<Fake.V1TypedLocalObjectReference, Real.V1TypedLocalObjectReference>>,

@@ -22,6 +22,35 @@ function podKey(pod: V1Pod): string {
 
 type V1Pod = k8s.V1Pod;
 
+// Models staging/src/k8s.io/api/core/v1/toleration.go Toleration.ToleratesTaint.
+function toleratesTaint(toleration: k8s.V1Toleration, taint: k8s.V1Taint): boolean {
+	if (toleration.effect && toleration.effect !== taint.effect) {
+		return false;
+	}
+	if (toleration.key && toleration.key !== taint.key) {
+		return false;
+	}
+	switch (toleration.operator ?? "") {
+		case "":
+		case "Equal":
+			return (toleration.value ?? "") === (taint.value ?? "");
+		case "Exists":
+			return true;
+		default:
+			return false;
+	}
+}
+
+// Models the filter of pkg/scheduler/framework/plugins/tainttoleration: only
+// NoSchedule and NoExecute taints keep a pod off a node.
+function findUntoleratedTaint(node: k8s.V1Node, pod: V1Pod): k8s.V1Taint | undefined {
+	return (node.spec?.taints ?? []).find(
+		(taint) =>
+			(taint.effect === "NoSchedule" || taint.effect === "NoExecute") &&
+			!(pod.spec?.tolerations ?? []).some((toleration) => toleratesTaint(toleration, taint)),
+	);
+}
+
 export class Scheduler extends BaseImage {
 	static readonly imageName = "webernetes/kube-scheduler";
 	static readonly imageVersion = "1.0";
@@ -250,6 +279,30 @@ export class Scheduler extends BaseImage {
 				nodeName: undefined,
 				waitConsumerClaims: [],
 				failureMessage: `0/${allNodes.length} nodes are available: ${allNodes.length} node(s) were unschedulable.`,
+			};
+		}
+
+		// Filter by taints: node.spec.taints the pod does not tolerate.
+		const untolerated = new Map<string, number>();
+		const unschedulableCount = allNodes.length - candidates.length;
+		candidates = candidates.filter((node) => {
+			const taint = findUntoleratedTaint(node, pod);
+			if (!taint) {
+				return true;
+			}
+			const reason = `node(s) had untolerated taint {${taint.key}: ${taint.value ?? ""}}`;
+			untolerated.set(reason, (untolerated.get(reason) ?? 0) + 1);
+			return false;
+		});
+		if (candidates.length === 0) {
+			const reasons = [...untolerated].map(([reason, count]) => `${count} ${reason}`);
+			if (unschedulableCount > 0) {
+				reasons.push(`${unschedulableCount} node(s) were unschedulable`);
+			}
+			return {
+				nodeName: undefined,
+				waitConsumerClaims: [],
+				failureMessage: `0/${allNodes.length} nodes are available: ${reasons.sort().join(", ")}.`,
 			};
 		}
 

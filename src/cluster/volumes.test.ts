@@ -1,5 +1,7 @@
 import { expect, it } from "vitest";
 import { isInvalidError, isNotFoundError } from "../client/errors.js";
+import type { V1Taint } from "../client/index.js";
+import { retryConflicts } from "../retry.js";
 import { both } from "../test/describe.js";
 import { waitFor } from "../test/wait.js";
 import { Cluster } from "./cluster.js";
@@ -821,5 +823,55 @@ both.describe(
 				await cluster.close();
 			}
 		}, 12_000);
+
+		it("keeps pods off tainted nodes unless they tolerate the taint, and schedules them once it is gone", async () => {
+			const cluster = new Cluster({ seed: 106 });
+			await cluster.init();
+			try {
+				const setTaints = async (taints: V1Taint[] | undefined) => {
+					for (const { metadata } of (await cluster.api.corev1.listNode()).items) {
+						await retryConflicts(cluster.ctx, async () => {
+							const node = await cluster.api.corev1.readNode({ name: metadata?.name ?? "" });
+							node.spec = { ...node.spec, taints };
+							await cluster.api.corev1.replaceNode({ name: metadata?.name ?? "", body: node });
+						});
+					}
+				};
+				const taint = { key: "node.kubernetes.io/unreachable", effect: "NoSchedule" };
+				await setTaints([taint]);
+				const containers = [{ name: "app", image: "busybox:latest", command: ["sleep", "3600"] }];
+				await cluster.api.corev1.createNamespacedPod({
+					namespace: "default",
+					body: { metadata: { name: "plain" }, spec: { containers } },
+				});
+				await cluster.api.corev1.createNamespacedPod({
+					namespace: "default",
+					body: {
+						metadata: { name: "tolerant" },
+						spec: { containers, tolerations: [{ key: taint.key, operator: "Exists" }] },
+					},
+				});
+				await waitForPodReady(cluster, "tolerant");
+				await waitFor(async () => {
+					const events = await cluster.api.corev1.listNamespacedEvent({ namespace: "default" });
+					const failed = events.items.find(
+						(e) => e.involvedObject?.name === "plain" && e.reason === "FailedScheduling",
+					);
+					expect(failed?.message).toContain(
+						"had untolerated taint {node.kubernetes.io/unreachable: }",
+					);
+				}, FAST_WAIT);
+				const plain = await cluster.api.corev1.readNamespacedPod({
+					name: "plain",
+					namespace: "default",
+				});
+				expect(plain.spec?.nodeName).toBeUndefined();
+
+				await setTaints(undefined);
+				await waitForPodReady(cluster, "plain");
+			} finally {
+				await cluster.close();
+			}
+		});
 	},
 );

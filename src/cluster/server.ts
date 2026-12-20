@@ -21,6 +21,8 @@ export interface ServerOptions {
 	ipAddresses: string[];
 	kubeletConfiguration: KubeletConfiguration;
 	dnsConfig: DnsConfig;
+	/** The node's disk. Pass the old server's when a node restarts, so what was on it is still there. */
+	hostFs?: VirtualFileSystem;
 }
 
 export class Server {
@@ -81,7 +83,7 @@ export class Server {
 				],
 			},
 		};
-		this.hostFs = new VirtualFileSystem();
+		this.hostFs = options.hostFs ?? new VirtualFileSystem();
 		this.runtime = new InProcessRuntimeService({
 			ctx: cluster.ctx,
 			kubeConfig: cluster.kubeConfig,
