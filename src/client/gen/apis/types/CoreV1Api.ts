@@ -1,14 +1,22 @@
 import {
 	CoreV1Event,
 	CoreV1EventList,
-	V1DeleteOptions,
 	V1Binding,
+	V1ConfigMap,
+	V1ConfigMapList,
+	V1DeleteOptions,
 	V1Namespace,
 	V1NamespaceList,
 	V1Node,
 	V1NodeList,
+	V1PersistentVolume,
+	V1PersistentVolumeClaim,
+	V1PersistentVolumeClaimList,
+	V1PersistentVolumeList,
 	V1Pod,
 	V1PodList,
+	V1Secret,
+	V1SecretList,
 	V1Service,
 	V1ServiceList,
 	V1Status,
@@ -379,6 +387,186 @@ export interface CoreV1ApiReadNamespaceRequest {
 	pretty?: string;
 }
 
+interface CoreListRequest {
+	pretty?: string;
+	allowWatchBookmarks?: boolean;
+	_continue?: string;
+	fieldSelector?: string;
+	labelSelector?: string;
+	limit?: number;
+	resourceVersion?: string;
+	resourceVersionMatch?: string;
+	sendInitialEvents?: boolean;
+	timeoutSeconds?: number;
+	watch?: boolean;
+}
+
+interface CoreDeleteRequest {
+	pretty?: string;
+	dryRun?: string;
+	gracePeriodSeconds?: number;
+	ignoreStoreReadErrorWithClusterBreakingPotential?: boolean;
+	orphanDependents?: boolean;
+	propagationPolicy?: string;
+	body?: V1DeleteOptions;
+}
+
+interface CoreWriteRequest {
+	pretty?: string;
+	dryRun?: string;
+	fieldManager?: string;
+	fieldValidation?: string;
+}
+
+interface CorePatchRequest extends CoreWriteRequest {
+	force?: boolean;
+}
+
+export interface CoreV1ApiCreateNamespacedConfigMapRequest extends CoreWriteRequest {
+	namespace: string;
+	body: V1ConfigMap;
+}
+export interface CoreV1ApiDeleteCollectionNamespacedConfigMapRequest
+	extends CoreListRequest, CoreDeleteRequest {
+	namespace: string;
+}
+export interface CoreV1ApiDeleteNamespacedConfigMapRequest extends CoreDeleteRequest {
+	name: string;
+	namespace: string;
+}
+export interface CoreV1ApiListConfigMapForAllNamespacesRequest extends CoreListRequest {}
+export interface CoreV1ApiListNamespacedConfigMapRequest extends CoreListRequest {
+	namespace: string;
+}
+export interface CoreV1ApiPatchNamespacedConfigMapRequest extends CorePatchRequest {
+	name: string;
+	namespace: string;
+	body: unknown;
+}
+export interface CoreV1ApiReadNamespacedConfigMapRequest {
+	name: string;
+	namespace: string;
+	pretty?: string;
+}
+export interface CoreV1ApiReplaceNamespacedConfigMapRequest extends CoreWriteRequest {
+	name: string;
+	namespace: string;
+	body: V1ConfigMap;
+}
+
+export interface CoreV1ApiCreateNamespacedSecretRequest extends CoreWriteRequest {
+	namespace: string;
+	body: V1Secret;
+}
+export interface CoreV1ApiDeleteCollectionNamespacedSecretRequest
+	extends CoreListRequest, CoreDeleteRequest {
+	namespace: string;
+}
+export interface CoreV1ApiDeleteNamespacedSecretRequest extends CoreDeleteRequest {
+	name: string;
+	namespace: string;
+}
+export interface CoreV1ApiListSecretForAllNamespacesRequest extends CoreListRequest {}
+export interface CoreV1ApiListNamespacedSecretRequest extends CoreListRequest {
+	namespace: string;
+}
+export interface CoreV1ApiPatchNamespacedSecretRequest extends CorePatchRequest {
+	name: string;
+	namespace: string;
+	body: unknown;
+}
+export interface CoreV1ApiReadNamespacedSecretRequest {
+	name: string;
+	namespace: string;
+	pretty?: string;
+}
+export interface CoreV1ApiReplaceNamespacedSecretRequest extends CoreWriteRequest {
+	name: string;
+	namespace: string;
+	body: V1Secret;
+}
+
+export interface CoreV1ApiCreatePersistentVolumeRequest extends CoreWriteRequest {
+	body: V1PersistentVolume;
+}
+export interface CoreV1ApiDeleteCollectionPersistentVolumeRequest
+	extends CoreListRequest, CoreDeleteRequest {}
+export interface CoreV1ApiDeletePersistentVolumeRequest extends CoreDeleteRequest {
+	name: string;
+}
+export interface CoreV1ApiListPersistentVolumeRequest extends CoreListRequest {}
+export interface CoreV1ApiPatchPersistentVolumeRequest extends CorePatchRequest {
+	name: string;
+	body: unknown;
+}
+export interface CoreV1ApiPatchPersistentVolumeStatusRequest extends CorePatchRequest {
+	name: string;
+	body: unknown;
+}
+export interface CoreV1ApiReadPersistentVolumeRequest {
+	name: string;
+	pretty?: string;
+}
+export interface CoreV1ApiReadPersistentVolumeStatusRequest {
+	name: string;
+	pretty?: string;
+}
+export interface CoreV1ApiReplacePersistentVolumeRequest extends CoreWriteRequest {
+	name: string;
+	body: V1PersistentVolume;
+}
+export interface CoreV1ApiReplacePersistentVolumeStatusRequest extends CoreWriteRequest {
+	name: string;
+	body: V1PersistentVolume;
+}
+
+export interface CoreV1ApiCreateNamespacedPersistentVolumeClaimRequest extends CoreWriteRequest {
+	namespace: string;
+	body: V1PersistentVolumeClaim;
+}
+export interface CoreV1ApiDeleteCollectionNamespacedPersistentVolumeClaimRequest
+	extends CoreListRequest, CoreDeleteRequest {
+	namespace: string;
+}
+export interface CoreV1ApiDeleteNamespacedPersistentVolumeClaimRequest extends CoreDeleteRequest {
+	name: string;
+	namespace: string;
+}
+export interface CoreV1ApiListPersistentVolumeClaimForAllNamespacesRequest extends CoreListRequest {}
+export interface CoreV1ApiListNamespacedPersistentVolumeClaimRequest extends CoreListRequest {
+	namespace: string;
+}
+export interface CoreV1ApiPatchNamespacedPersistentVolumeClaimRequest extends CorePatchRequest {
+	name: string;
+	namespace: string;
+	body: unknown;
+}
+export interface CoreV1ApiPatchNamespacedPersistentVolumeClaimStatusRequest extends CorePatchRequest {
+	name: string;
+	namespace: string;
+	body: unknown;
+}
+export interface CoreV1ApiReadNamespacedPersistentVolumeClaimRequest {
+	name: string;
+	namespace: string;
+	pretty?: string;
+}
+export interface CoreV1ApiReadNamespacedPersistentVolumeClaimStatusRequest {
+	name: string;
+	namespace: string;
+	pretty?: string;
+}
+export interface CoreV1ApiReplaceNamespacedPersistentVolumeClaimRequest extends CoreWriteRequest {
+	name: string;
+	namespace: string;
+	body: V1PersistentVolumeClaim;
+}
+export interface CoreV1ApiReplaceNamespacedPersistentVolumeClaimStatusRequest extends CoreWriteRequest {
+	name: string;
+	namespace: string;
+	body: V1PersistentVolumeClaim;
+}
+
 export interface CoreV1Api {
 	createNamespacedEvent(request: CoreV1ApiCreateNamespacedEventRequest): Promise<CoreV1Event>;
 	createNamespace(request: CoreV1ApiCreateNamespaceRequest): Promise<V1Namespace>;
@@ -430,4 +618,156 @@ export interface CoreV1Api {
 	replaceNamespacedService(request: CoreV1ApiReplaceNamespacedServiceRequest): Promise<V1Service>;
 	replaceNamespace(request: CoreV1ApiReplaceNamespaceRequest): Promise<V1Namespace>;
 	replaceNode(request: CoreV1ApiReplaceNodeRequest): Promise<V1Node>;
+
+	createNamespacedConfigMap(
+		request: CoreV1ApiCreateNamespacedConfigMapRequest,
+		options?: unknown,
+	): Promise<V1ConfigMap>;
+	deleteCollectionNamespacedConfigMap(
+		request: CoreV1ApiDeleteCollectionNamespacedConfigMapRequest,
+		options?: unknown,
+	): Promise<V1Status>;
+	deleteNamespacedConfigMap(
+		request: CoreV1ApiDeleteNamespacedConfigMapRequest,
+		options?: unknown,
+	): Promise<V1Status>;
+	listConfigMapForAllNamespaces(
+		request?: CoreV1ApiListConfigMapForAllNamespacesRequest,
+		options?: unknown,
+	): Promise<V1ConfigMapList>;
+	listNamespacedConfigMap(
+		request: CoreV1ApiListNamespacedConfigMapRequest,
+		options?: unknown,
+	): Promise<V1ConfigMapList>;
+	patchNamespacedConfigMap(
+		request: CoreV1ApiPatchNamespacedConfigMapRequest,
+		options?: unknown,
+	): Promise<V1ConfigMap>;
+	readNamespacedConfigMap(
+		request: CoreV1ApiReadNamespacedConfigMapRequest,
+		options?: unknown,
+	): Promise<V1ConfigMap>;
+	replaceNamespacedConfigMap(
+		request: CoreV1ApiReplaceNamespacedConfigMapRequest,
+		options?: unknown,
+	): Promise<V1ConfigMap>;
+
+	createNamespacedSecret(
+		request: CoreV1ApiCreateNamespacedSecretRequest,
+		options?: unknown,
+	): Promise<V1Secret>;
+	deleteCollectionNamespacedSecret(
+		request: CoreV1ApiDeleteCollectionNamespacedSecretRequest,
+		options?: unknown,
+	): Promise<V1Status>;
+	deleteNamespacedSecret(
+		request: CoreV1ApiDeleteNamespacedSecretRequest,
+		options?: unknown,
+	): Promise<V1Status>;
+	listNamespacedSecret(
+		request: CoreV1ApiListNamespacedSecretRequest,
+		options?: unknown,
+	): Promise<V1SecretList>;
+	listSecretForAllNamespaces(
+		request?: CoreV1ApiListSecretForAllNamespacesRequest,
+		options?: unknown,
+	): Promise<V1SecretList>;
+	patchNamespacedSecret(
+		request: CoreV1ApiPatchNamespacedSecretRequest,
+		options?: unknown,
+	): Promise<V1Secret>;
+	readNamespacedSecret(
+		request: CoreV1ApiReadNamespacedSecretRequest,
+		options?: unknown,
+	): Promise<V1Secret>;
+	replaceNamespacedSecret(
+		request: CoreV1ApiReplaceNamespacedSecretRequest,
+		options?: unknown,
+	): Promise<V1Secret>;
+
+	createPersistentVolume(
+		request: CoreV1ApiCreatePersistentVolumeRequest,
+		options?: unknown,
+	): Promise<V1PersistentVolume>;
+	deleteCollectionPersistentVolume(
+		request?: CoreV1ApiDeleteCollectionPersistentVolumeRequest,
+		options?: unknown,
+	): Promise<V1Status>;
+	deletePersistentVolume(
+		request: CoreV1ApiDeletePersistentVolumeRequest,
+		options?: unknown,
+	): Promise<V1PersistentVolume>;
+	listPersistentVolume(
+		request?: CoreV1ApiListPersistentVolumeRequest,
+		options?: unknown,
+	): Promise<V1PersistentVolumeList>;
+	patchPersistentVolume(
+		request: CoreV1ApiPatchPersistentVolumeRequest,
+		options?: unknown,
+	): Promise<V1PersistentVolume>;
+	patchPersistentVolumeStatus(
+		request: CoreV1ApiPatchPersistentVolumeStatusRequest,
+		options?: unknown,
+	): Promise<V1PersistentVolume>;
+	readPersistentVolume(
+		request: CoreV1ApiReadPersistentVolumeRequest,
+		options?: unknown,
+	): Promise<V1PersistentVolume>;
+	readPersistentVolumeStatus(
+		request: CoreV1ApiReadPersistentVolumeStatusRequest,
+		options?: unknown,
+	): Promise<V1PersistentVolume>;
+	replacePersistentVolume(
+		request: CoreV1ApiReplacePersistentVolumeRequest,
+		options?: unknown,
+	): Promise<V1PersistentVolume>;
+	replacePersistentVolumeStatus(
+		request: CoreV1ApiReplacePersistentVolumeStatusRequest,
+		options?: unknown,
+	): Promise<V1PersistentVolume>;
+
+	createNamespacedPersistentVolumeClaim(
+		request: CoreV1ApiCreateNamespacedPersistentVolumeClaimRequest,
+		options?: unknown,
+	): Promise<V1PersistentVolumeClaim>;
+	deleteCollectionNamespacedPersistentVolumeClaim(
+		request: CoreV1ApiDeleteCollectionNamespacedPersistentVolumeClaimRequest,
+		options?: unknown,
+	): Promise<V1Status>;
+	deleteNamespacedPersistentVolumeClaim(
+		request: CoreV1ApiDeleteNamespacedPersistentVolumeClaimRequest,
+		options?: unknown,
+	): Promise<V1PersistentVolumeClaim>;
+	listNamespacedPersistentVolumeClaim(
+		request: CoreV1ApiListNamespacedPersistentVolumeClaimRequest,
+		options?: unknown,
+	): Promise<V1PersistentVolumeClaimList>;
+	listPersistentVolumeClaimForAllNamespaces(
+		request?: CoreV1ApiListPersistentVolumeClaimForAllNamespacesRequest,
+		options?: unknown,
+	): Promise<V1PersistentVolumeClaimList>;
+	patchNamespacedPersistentVolumeClaim(
+		request: CoreV1ApiPatchNamespacedPersistentVolumeClaimRequest,
+		options?: unknown,
+	): Promise<V1PersistentVolumeClaim>;
+	patchNamespacedPersistentVolumeClaimStatus(
+		request: CoreV1ApiPatchNamespacedPersistentVolumeClaimStatusRequest,
+		options?: unknown,
+	): Promise<V1PersistentVolumeClaim>;
+	readNamespacedPersistentVolumeClaim(
+		request: CoreV1ApiReadNamespacedPersistentVolumeClaimRequest,
+		options?: unknown,
+	): Promise<V1PersistentVolumeClaim>;
+	readNamespacedPersistentVolumeClaimStatus(
+		request: CoreV1ApiReadNamespacedPersistentVolumeClaimStatusRequest,
+		options?: unknown,
+	): Promise<V1PersistentVolumeClaim>;
+	replaceNamespacedPersistentVolumeClaim(
+		request: CoreV1ApiReplaceNamespacedPersistentVolumeClaimRequest,
+		options?: unknown,
+	): Promise<V1PersistentVolumeClaim>;
+	replaceNamespacedPersistentVolumeClaimStatus(
+		request: CoreV1ApiReplaceNamespacedPersistentVolumeClaimStatusRequest,
+		options?: unknown,
+	): Promise<V1PersistentVolumeClaim>;
 }

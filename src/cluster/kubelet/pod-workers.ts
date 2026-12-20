@@ -8,7 +8,7 @@ import type { V1Pod, V1PodStatus } from "../../client/index.js";
 import { deepMerge } from "../../deep-merge.js";
 import * as kubecontainer from "./container/index.js";
 import type { PodStatus as PodRuntimeStatus } from "./container/index.js";
-import { networkNotReadyErrorMsg } from "./errors.js";
+import { networkNotReadyErrorMsg, volumeNotReadyErrorMsg } from "./errors.js";
 import { isStaticPod, type SyncPodType } from "./types/pod-update.js";
 import type { WorkQueue } from "./util/queue/work-queue.js";
 import { getClock } from "../../clock-context.js";
@@ -815,7 +815,8 @@ export class PodWorkersImpl implements PodWorkers {
 					jitter(this.ctx, this.resyncIntervalMs, workerResyncIntervalJitterFactor),
 				);
 				break;
-			case errorMessage(syncError).includes(networkNotReadyErrorMsg):
+			case errorMessage(syncError).includes(networkNotReadyErrorMsg) ||
+				errorMessage(syncError).includes(volumeNotReadyErrorMsg):
 				this.workQueue.enqueue(
 					podUID,
 					jitter(this.ctx, backOffOnTransientErrorPeriodMs, workerBackOffPeriodJitterFactor),

@@ -66,6 +66,15 @@ export interface ContainerMetadata {
 	attempt: number;
 }
 
+// Models staging/src/k8s.io/cri-api/pkg/apis/runtime/v1/api.proto Mount.
+export interface Mount {
+	containerPath: string;
+	hostPath: string;
+	readonly?: boolean;
+	recursiveReadOnly?: boolean;
+	selinuxRelabel?: boolean;
+}
+
 // Models staging/src/k8s.io/cri-api/pkg/apis/runtime/v1/api.proto ContainerConfig.
 export interface ContainerConfig {
 	metadata: ContainerMetadata;
@@ -74,6 +83,7 @@ export interface ContainerConfig {
 	args?: string[];
 	workingDir?: string;
 	env?: Record<string, string>;
+	mounts?: Mount[];
 	ports?: ContainerPort[];
 	labels?: Record<string, string>;
 	annotations?: Record<string, string>;
@@ -113,6 +123,7 @@ export interface ContainerStatus {
 	hash: number;
 	state: "Created" | "Running" | "Exited" | "Unknown";
 	restartCount: number;
+	mounts?: Mount[];
 	createdAt: number;
 	startedAt?: number;
 	finishedAt?: number;

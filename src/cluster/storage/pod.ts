@@ -25,6 +25,27 @@ export class PodStore extends Store<V1Pod> {
 		}
 		// https://github.com/kubernetes/kubernetes/issues/121787
 		pod.spec.enableServiceLinks ??= true;
+		for (const container of pod.spec.containers ?? []) {
+			for (const envVar of container.env ?? []) {
+				if (envVar.valueFrom?.fieldRef && !envVar.valueFrom.fieldRef.apiVersion) {
+					envVar.valueFrom.fieldRef.apiVersion = "v1";
+				}
+			}
+		}
+		for (const vol of pod.spec.volumes ?? []) {
+			for (const item of vol.downwardAPI?.items ?? []) {
+				if (item.fieldRef && !item.fieldRef.apiVersion) {
+					item.fieldRef.apiVersion = "v1";
+				}
+			}
+			for (const src of vol.projected?.sources ?? []) {
+				for (const item of src.downwardAPI?.items ?? []) {
+					if (item.fieldRef && !item.fieldRef.apiVersion) {
+						item.fieldRef.apiVersion = "v1";
+					}
+				}
+			}
+		}
 		if (!pod.spec.containers || pod.spec.containers.length === 0) {
 			throw new Invalid(`Pod "${pod.metadata.name}" is invalid: spec.containers: Required value`);
 		}

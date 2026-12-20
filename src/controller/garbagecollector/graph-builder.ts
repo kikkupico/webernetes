@@ -62,15 +62,31 @@ export class GraphBuilder {
 
 	private deploymentInformer: k8s.Informer<k8s.V1Deployment> | undefined;
 	private replicaSetInformer: k8s.Informer<k8s.V1ReplicaSet> | undefined;
+	private statefulSetInformer: k8s.Informer<k8s.V1StatefulSet> | undefined;
+	private controllerRevisionInformer: k8s.Informer<k8s.V1ControllerRevision> | undefined;
 	private nodeInformer: k8s.Informer<k8s.V1Node> | undefined;
 	private podInformer: k8s.Informer<k8s.V1Pod> | undefined;
 	private serviceInformer: k8s.Informer<k8s.V1Service> | undefined;
+	private configMapInformer: k8s.Informer<k8s.V1ConfigMap> | undefined;
+	private secretInformer: k8s.Informer<k8s.V1Secret> | undefined;
+	private pvInformer: k8s.Informer<k8s.V1PersistentVolume> | undefined;
+	private pvcInformer: k8s.Informer<k8s.V1PersistentVolumeClaim> | undefined;
+	private storageClassInformer: k8s.Informer<k8s.V1StorageClass> | undefined;
+	private volumeAttachmentInformer: k8s.Informer<k8s.V1VolumeAttachment> | undefined;
 	private endpointSliceInformer: k8s.Informer<k8s.V1EndpointSlice> | undefined;
 	private readonly deployments = new Map<string, k8s.V1Deployment>();
 	private readonly replicaSets = new Map<string, k8s.V1ReplicaSet>();
+	private readonly statefulSets = new Map<string, k8s.V1StatefulSet>();
+	private readonly controllerRevisions = new Map<string, k8s.V1ControllerRevision>();
 	private readonly nodes = new Map<string, k8s.V1Node>();
 	private readonly pods = new Map<string, k8s.V1Pod>();
 	private readonly services = new Map<string, k8s.V1Service>();
+	private readonly configMaps = new Map<string, k8s.V1ConfigMap>();
+	private readonly secrets = new Map<string, k8s.V1Secret>();
+	private readonly pvs = new Map<string, k8s.V1PersistentVolume>();
+	private readonly pvcs = new Map<string, k8s.V1PersistentVolumeClaim>();
+	private readonly storageClasses = new Map<string, k8s.V1StorageClass>();
+	private readonly volumeAttachments = new Map<string, k8s.V1VolumeAttachment>();
 	private readonly endpointSlices = new Map<string, k8s.V1EndpointSlice>();
 	private readonly stopCh = new Channel<void>();
 	private stopped = false;
@@ -117,9 +133,17 @@ export class GraphBuilder {
 			this.closeStopCh();
 			await this.deploymentInformer?.stop();
 			await this.replicaSetInformer?.stop();
+			await this.statefulSetInformer?.stop();
+			await this.controllerRevisionInformer?.stop();
 			await this.nodeInformer?.stop();
 			await this.podInformer?.stop();
 			await this.serviceInformer?.stop();
+			await this.configMapInformer?.stop();
+			await this.secretInformer?.stop();
+			await this.pvInformer?.stop();
+			await this.pvcInformer?.stop();
+			await this.storageClassInformer?.stop();
+			await this.volumeAttachmentInformer?.stop();
 			await this.endpointSliceInformer?.stop();
 			await this.graphChanges.shutDown();
 			await this.attemptToDelete.shutDown();
@@ -178,19 +202,75 @@ export class GraphBuilder {
 			"/apis/discovery.k8s.io/v1/endpointslices",
 			async () => await this.api.discoveryv1.listEndpointSliceForAllNamespaces(),
 		);
+		this.statefulSetInformer = k8s.makeInformer(
+			this.kubeConfig,
+			"/apis/apps/v1/statefulsets",
+			async () => await this.api.appsv1.listStatefulSetForAllNamespaces(),
+		);
+		this.controllerRevisionInformer = k8s.makeInformer(
+			this.kubeConfig,
+			"/apis/apps/v1/controllerrevisions",
+			async () => await this.api.appsv1.listControllerRevisionForAllNamespaces(),
+		);
+		this.configMapInformer = k8s.makeInformer(
+			this.kubeConfig,
+			"/api/v1/configmaps",
+			async () => await this.api.corev1.listConfigMapForAllNamespaces(),
+		);
+		this.secretInformer = k8s.makeInformer(
+			this.kubeConfig,
+			"/api/v1/secrets",
+			async () => await this.api.corev1.listSecretForAllNamespaces(),
+		);
+		this.pvInformer = k8s.makeInformer(
+			this.kubeConfig,
+			"/api/v1/persistentvolumes",
+			async () => await this.api.corev1.listPersistentVolume(),
+		);
+		this.pvcInformer = k8s.makeInformer(
+			this.kubeConfig,
+			"/api/v1/persistentvolumeclaims",
+			async () => await this.api.corev1.listPersistentVolumeClaimForAllNamespaces(),
+		);
+		this.storageClassInformer = k8s.makeInformer(
+			this.kubeConfig,
+			"/apis/storage.k8s.io/v1/storageclasses",
+			async () => await this.api.storagev1.listStorageClass(),
+		);
+		this.volumeAttachmentInformer = k8s.makeInformer(
+			this.kubeConfig,
+			"/apis/storage.k8s.io/v1/volumeattachments",
+			async () => await this.api.storagev1.listVolumeAttachment(),
+		);
 
 		this.watch(this.deploymentInformer, this.deployments);
 		this.watch(this.replicaSetInformer, this.replicaSets);
+		this.watch(this.statefulSetInformer, this.statefulSets);
+		this.watch(this.controllerRevisionInformer, this.controllerRevisions);
 		this.watch(this.nodeInformer, this.nodes);
 		this.watch(this.podInformer, this.pods);
 		this.watch(this.serviceInformer, this.services);
+		this.watch(this.configMapInformer, this.configMaps);
+		this.watch(this.secretInformer, this.secrets);
+		this.watch(this.pvInformer, this.pvs);
+		this.watch(this.pvcInformer, this.pvcs);
+		this.watch(this.storageClassInformer, this.storageClasses);
+		this.watch(this.volumeAttachmentInformer, this.volumeAttachments);
 		this.watch(this.endpointSliceInformer, this.endpointSlices);
 
 		await this.deploymentInformer.start();
 		await this.replicaSetInformer.start();
+		await this.statefulSetInformer.start();
+		await this.controllerRevisionInformer.start();
 		await this.nodeInformer.start();
 		await this.podInformer.start();
 		await this.serviceInformer.start();
+		await this.configMapInformer.start();
+		await this.secretInformer.start();
+		await this.pvInformer.start();
+		await this.pvcInformer.start();
+		await this.storageClassInformer.start();
+		await this.volumeAttachmentInformer.start();
 		await this.endpointSliceInformer.start();
 	}
 
@@ -220,9 +300,17 @@ export class GraphBuilder {
 		return [
 			...this.deployments.values(),
 			...this.replicaSets.values(),
+			...this.statefulSets.values(),
+			...this.controllerRevisions.values(),
 			...this.nodes.values(),
 			...this.pods.values(),
 			...this.services.values(),
+			...this.configMaps.values(),
+			...this.secrets.values(),
+			...this.pvs.values(),
+			...this.pvcs.values(),
+			...this.storageClasses.values(),
+			...this.volumeAttachments.values(),
 			...this.endpointSlices.values(),
 		];
 	}
@@ -240,6 +328,12 @@ export class GraphBuilder {
 		if (apiVersion === "apps/v1" && kind === "ReplicaSet") {
 			return this.replicaSets.get(key);
 		}
+		if (apiVersion === "apps/v1" && kind === "StatefulSet") {
+			return this.statefulSets.get(key);
+		}
+		if (apiVersion === "apps/v1" && kind === "ControllerRevision") {
+			return this.controllerRevisions.get(key);
+		}
 		if (apiVersion === "v1" && kind === "Node") {
 			return this.nodes.get(key);
 		}
@@ -248,6 +342,24 @@ export class GraphBuilder {
 		}
 		if (apiVersion === "v1" && kind === "Service") {
 			return this.services.get(key);
+		}
+		if (apiVersion === "v1" && kind === "ConfigMap") {
+			return this.configMaps.get(key);
+		}
+		if (apiVersion === "v1" && kind === "Secret") {
+			return this.secrets.get(key);
+		}
+		if (apiVersion === "v1" && kind === "PersistentVolume") {
+			return this.pvs.get(key);
+		}
+		if (apiVersion === "v1" && kind === "PersistentVolumeClaim") {
+			return this.pvcs.get(key);
+		}
+		if (apiVersion === "storage.k8s.io/v1" && kind === "StorageClass") {
+			return this.storageClasses.get(key);
+		}
+		if (apiVersion === "storage.k8s.io/v1" && kind === "VolumeAttachment") {
+			return this.volumeAttachments.get(key);
 		}
 		if (apiVersion === "discovery.k8s.io/v1" && kind === "EndpointSlice") {
 			return this.endpointSlices.get(key);
@@ -269,6 +381,14 @@ export class GraphBuilder {
 			this.replicaSets.set(key, object as k8s.V1ReplicaSet);
 			return;
 		}
+		if (identity.apiVersion === "apps/v1" && identity.kind === "StatefulSet") {
+			this.statefulSets.set(key, object as k8s.V1StatefulSet);
+			return;
+		}
+		if (identity.apiVersion === "apps/v1" && identity.kind === "ControllerRevision") {
+			this.controllerRevisions.set(key, object as k8s.V1ControllerRevision);
+			return;
+		}
 		if (identity.apiVersion === "v1" && identity.kind === "Node") {
 			this.nodes.set(key, object as k8s.V1Node);
 			return;
@@ -279,6 +399,30 @@ export class GraphBuilder {
 		}
 		if (identity.apiVersion === "v1" && identity.kind === "Service") {
 			this.services.set(key, object as k8s.V1Service);
+			return;
+		}
+		if (identity.apiVersion === "v1" && identity.kind === "ConfigMap") {
+			this.configMaps.set(key, object as k8s.V1ConfigMap);
+			return;
+		}
+		if (identity.apiVersion === "v1" && identity.kind === "Secret") {
+			this.secrets.set(key, object as k8s.V1Secret);
+			return;
+		}
+		if (identity.apiVersion === "v1" && identity.kind === "PersistentVolume") {
+			this.pvs.set(key, object as k8s.V1PersistentVolume);
+			return;
+		}
+		if (identity.apiVersion === "v1" && identity.kind === "PersistentVolumeClaim") {
+			this.pvcs.set(key, object as k8s.V1PersistentVolumeClaim);
+			return;
+		}
+		if (identity.apiVersion === "storage.k8s.io/v1" && identity.kind === "StorageClass") {
+			this.storageClasses.set(key, object as k8s.V1StorageClass);
+			return;
+		}
+		if (identity.apiVersion === "storage.k8s.io/v1" && identity.kind === "VolumeAttachment") {
+			this.volumeAttachments.set(key, object as k8s.V1VolumeAttachment);
 			return;
 		}
 		if (identity.apiVersion === "discovery.k8s.io/v1" && identity.kind === "EndpointSlice") {

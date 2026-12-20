@@ -8,7 +8,7 @@ import type { KubeList } from "../client/types.js";
 import { Server } from "./server.js";
 import * as http from "./cni/http.js";
 import { ClusterNetwork } from "./cni/index.js";
-import { ImageRegistry, type ExecResult, type ImageConstructor } from "./cri/index.js";
+import { ImageRegistry, type ExecResult, type ImageConstructor, type VfsDir } from "./cri/index.js";
 import { CoreDNS } from "./images/coredns.js";
 import { BusyBoxImage } from "./images/busybox.js";
 import { HelloWorldImage } from "./images/hello-world.js";
@@ -22,6 +22,9 @@ import { PauseImage, PauseImage39 } from "./images/pause.js";
 import { KubeProxy } from "./images/proxy.js";
 import { ReplicaSetController } from "./images/replicaset-controller.js";
 import { Scheduler } from "./images/scheduler.js";
+import { PVController } from "./images/pv-controller.js";
+import { AttachDetachController } from "./images/attach-detach-controller.js";
+import { StatefulSetController } from "./images/statefulset-controller.js";
 import { type NodePortRange, ServiceStore } from "./storage/index.js";
 import { applyResources, type ClusterApplyResource, type ClusterApplyResult } from "./apply.js";
 import type { KubeletConfiguration } from "./kubelet/apis/config/index.js";
@@ -61,7 +64,15 @@ export interface ClusterInformerResources {
 	deployments: k8s.V1Deployment;
 	pods: k8s.V1Pod;
 	replicasets: k8s.V1ReplicaSet;
+	statefulsets: k8s.V1StatefulSet;
+	controllerrevisions: k8s.V1ControllerRevision;
 	services: k8s.V1Service;
+	configmaps: k8s.V1ConfigMap;
+	secrets: k8s.V1Secret;
+	persistentvolumes: k8s.V1PersistentVolume;
+	persistentvolumeclaims: k8s.V1PersistentVolumeClaim;
+	storageclasses: k8s.V1StorageClass;
+	volumeattachments: k8s.V1VolumeAttachment;
 	namespaces: k8s.V1Namespace;
 	nodes: k8s.V1Node;
 	events: k8s.CoreV1Event;
@@ -118,10 +129,12 @@ export class KubeClient implements k8s.KubeClient {
 	readonly appsv1: k8s.KubeClient["appsv1"];
 	readonly corev1: k8s.KubeClient["corev1"];
 	readonly discoveryv1: k8s.KubeClient["discoveryv1"];
+	readonly storagev1: k8s.KubeClient["storagev1"];
 	constructor(readonly kubeConfig: k8s.KubeConfig) {
 		this.appsv1 = this.kubeConfig.makeApiClient(k8s.AppsV1Api);
 		this.corev1 = this.kubeConfig.makeApiClient(k8s.CoreV1Api);
 		this.discoveryv1 = this.kubeConfig.makeApiClient(k8s.DiscoveryV1Api);
+		this.storagev1 = this.kubeConfig.makeApiClient(k8s.StorageV1Api);
 	}
 }
 
@@ -133,6 +146,7 @@ export class Cluster extends EventEmitter {
 	readonly kubeConfig: k8s.KubeConfig;
 	readonly api: KubeClient;
 	readonly servers: Server[];
+	readonly pvVolumes = new Map<string, VfsDir>();
 	readonly network: ClusterNetwork;
 	readonly imageRegistry: ImageRegistry;
 	readonly serviceCIDR: string | undefined;
@@ -225,6 +239,9 @@ export class Cluster extends EventEmitter {
 		this.imageRegistry.register(GarbageCollector);
 		this.imageRegistry.register(NamespaceController);
 		this.imageRegistry.register(ReplicaSetController);
+		this.imageRegistry.register(PVController);
+		this.imageRegistry.register(AttachDetachController);
+		this.imageRegistry.register(StatefulSetController);
 		this.imageRegistry.register(CoreDNS);
 	}
 
@@ -273,6 +290,15 @@ export class Cluster extends EventEmitter {
 		await this.createControlPlanePod(
 			"endpointslice-controller",
 			"webernetes/endpointslice-controller:latest",
+		);
+		await this.createControlPlanePod("pv-controller", "webernetes/pv-controller:latest");
+		await this.createControlPlanePod(
+			"attach-detach-controller",
+			"webernetes/attach-detach-controller:latest",
+		);
+		await this.createControlPlanePod(
+			"statefulset-controller",
+			"webernetes/statefulset-controller:latest",
 		);
 		await this.createControlPlanePod("kube-proxy", "webernetes/kube-proxy:latest");
 		// kube-dns requires a ClusterIP to be set so we have an IP we can use in
@@ -531,14 +557,27 @@ function clusterResourcePath(resource: ClusterInformerResource, namespace?: stri
 			? `/apis/discovery.k8s.io/v1/namespaces/${encodedNamespace}/endpointslices`
 			: "/apis/discovery.k8s.io/v1/endpointslices";
 	}
-	if (resource === "deployments" || resource === "replicasets") {
+	if (resource === "storageclasses" || resource === "volumeattachments") {
+		return `/apis/storage.k8s.io/v1/${resource}`;
+	}
+	if (
+		resource === "deployments" ||
+		resource === "replicasets" ||
+		resource === "statefulsets" ||
+		resource === "controllerrevisions"
+	) {
 		return encodedNamespace
 			? `/apis/apps/v1/namespaces/${encodedNamespace}/${resource}`
 			: `/apis/apps/v1/${resource}`;
 	}
 	if (
 		encodedNamespace &&
-		(resource === "pods" || resource === "services" || resource === "events")
+		(resource === "pods" ||
+			resource === "services" ||
+			resource === "events" ||
+			resource === "configmaps" ||
+			resource === "secrets" ||
+			resource === "persistentvolumeclaims")
 	) {
 		return `/api/v1/namespaces/${encodedNamespace}/${resource}`;
 	}
@@ -610,6 +649,55 @@ async function clusterListResource<TResource extends ClusterInformerResource>(
 						...listOptions,
 					})
 				: await cluster.api.appsv1.listReplicaSetForAllNamespaces(listOptions);
+			break;
+		case "statefulsets":
+			list = options.namespace
+				? await cluster.api.appsv1.listNamespacedStatefulSet({
+						namespace: options.namespace,
+						...listOptions,
+					})
+				: await cluster.api.appsv1.listStatefulSetForAllNamespaces(listOptions);
+			break;
+		case "controllerrevisions":
+			list = options.namespace
+				? await cluster.api.appsv1.listNamespacedControllerRevision({
+						namespace: options.namespace,
+						...listOptions,
+					})
+				: await cluster.api.appsv1.listControllerRevisionForAllNamespaces(listOptions);
+			break;
+		case "configmaps":
+			list = options.namespace
+				? await cluster.api.corev1.listNamespacedConfigMap({
+						namespace: options.namespace,
+						...listOptions,
+					})
+				: await cluster.api.corev1.listConfigMapForAllNamespaces(listOptions);
+			break;
+		case "secrets":
+			list = options.namespace
+				? await cluster.api.corev1.listNamespacedSecret({
+						namespace: options.namespace,
+						...listOptions,
+					})
+				: await cluster.api.corev1.listSecretForAllNamespaces(listOptions);
+			break;
+		case "persistentvolumes":
+			list = await cluster.api.corev1.listPersistentVolume(listOptions);
+			break;
+		case "persistentvolumeclaims":
+			list = options.namespace
+				? await cluster.api.corev1.listNamespacedPersistentVolumeClaim({
+						namespace: options.namespace,
+						...listOptions,
+					})
+				: await cluster.api.corev1.listPersistentVolumeClaimForAllNamespaces(listOptions);
+			break;
+		case "storageclasses":
+			list = await cluster.api.storagev1.listStorageClass(listOptions);
+			break;
+		case "volumeattachments":
+			list = await cluster.api.storagev1.listVolumeAttachment(listOptions);
 			break;
 	}
 	return list as KubeList<ClusterInformerResources[TResource]>;

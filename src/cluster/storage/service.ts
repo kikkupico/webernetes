@@ -1,4 +1,5 @@
 import { V1Service, V1ServicePort, V1ServiceSpec } from "../../client/index.js";
+import { Invalid } from "../../client/errors.js";
 import type * as context from "../../go/context.js";
 import { Etcd } from "../etcd.js";
 import { IpRange, PortRange } from "./allocatable.js";
@@ -221,9 +222,13 @@ export class ServiceStore extends Store<V1Service> {
 		}
 
 		if (spec.clusterIP === "None") {
-			// Headless Services are valid Kubernetes API objects, but this phase only
-			// supports Services that get routable ClusterIP/NodePort allocations.
-			throw new Error('Headless Services with clusterIP "None" are not supported yet');
+			if (requiresNodePorts(service)) {
+				throw new Invalid(
+					`Service "${service.metadata?.name ?? ""}" is invalid: spec.clusterIP: Invalid value: "None": may not be set to 'None' for ${spec.type} services`,
+				);
+			}
+			spec.clusterIPs = ["None"];
+			return emptyAllocations();
 		}
 
 		if (spec.clusterIP) {

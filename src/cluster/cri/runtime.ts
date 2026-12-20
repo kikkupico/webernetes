@@ -8,6 +8,7 @@ import {
 	AppsV1Api,
 	CoreV1Api,
 	DiscoveryV1Api,
+	StorageV1Api,
 	type KubeClient,
 	type V1Container,
 } from "../../client/index.js";
@@ -35,6 +36,7 @@ import type {
 	ImageSpec,
 	ImageStatusResponse,
 	MetricDescriptor,
+	Mount,
 	PodSandbox,
 	PodSandboxConfig,
 	PodSandboxFilter,
@@ -46,6 +48,8 @@ import type {
 	UpdateRuntimeConfigRequest,
 	VersionResponse,
 } from "./runtime/v1/api.js";
+
+import { VirtualFileSystem, createVfsDir } from "./vfs.js";
 
 function rawContainerID(id: string): string {
 	const parsed = parseContainerID(id);
@@ -89,6 +93,7 @@ export interface RuntimeOptions {
 	podCIDR: string;
 	imageRegistry: ImageRegistry;
 	idPrefix?: string;
+	hostFs?: VirtualFileSystem;
 }
 
 export interface RuntimeDiagnostics {
@@ -135,6 +140,7 @@ export class InProcessRuntimeService
 	readonly kubeConfig: KubeConfig;
 	readonly network: ClusterNetwork;
 	readonly imageRegistry: ImageRegistry;
+	readonly hostFs: VirtualFileSystem;
 	private readonly podCIDR: string;
 	private readonly idPrefix: string;
 	private readonly sandboxes = new Map<string, PodSandboxInstance>();
@@ -151,6 +157,7 @@ export class InProcessRuntimeService
 		this.kubeConfig = options.kubeConfig;
 		this.network = options.network;
 		this.imageRegistry = options.imageRegistry;
+		this.hostFs = options.hostFs ?? new VirtualFileSystem();
 		this.podCIDR = options.podCIDR;
 		this.idPrefix = options.idPrefix ?? "";
 		[this.ctx, this.cancelContext] = context.withCancel(options.ctx);
@@ -798,7 +805,7 @@ export class ContainerInstance {
 	readonly restartCount: number;
 	readonly createdAt: number;
 	readonly apiContainer: V1Container;
-	readonly fs = new ContainerFileSystem();
+	readonly fs: ContainerFileSystem;
 	private readonly image: ImageDefinition;
 	private state: ContainerStatus["state"] = "Created";
 	private mainProcess: ProcessInstance | undefined;
@@ -822,6 +829,11 @@ export class ContainerInstance {
 		this.ports = config.ports ?? [];
 		this.createdAt = runtime.clock.nowMs();
 		this.apiContainer = config.sourceContainer;
+		this.fs = new ContainerFileSystem(
+			config.workingDir ?? "/",
+			config.mounts ?? [],
+			runtime.hostFs,
+		);
 		this.image = this.createImage();
 	}
 
@@ -934,6 +946,7 @@ export class ContainerInstance {
 			exitCode: this.lastExitCode,
 			labels: { ...(this.config.labels ?? {}) },
 			annotations: { ...(this.config.annotations ?? {}) },
+			mounts: this.config.mounts ? this.config.mounts.map((m) => ({ ...m })) : undefined,
 			ready: this.state === "Running",
 		};
 	}
@@ -1197,6 +1210,7 @@ export class ProcessContext implements context.Context {
 			appsv1: runtime.kubeConfig.makeApiClient(AppsV1Api),
 			corev1: runtime.kubeConfig.makeApiClient(CoreV1Api),
 			discoveryv1: runtime.kubeConfig.makeApiClient(DiscoveryV1Api),
+			storagev1: runtime.kubeConfig.makeApiClient(StorageV1Api),
 		};
 		this.network = runtime.network;
 	}
@@ -1478,21 +1492,59 @@ export class ProcessContext implements context.Context {
 }
 
 export class ContainerFileSystem {
-	private readonly files = new Map<string, string>();
+	private readonly vfs = new VirtualFileSystem();
+	private readonly workingDir: string;
+
+	constructor(workingDir = "/", mounts: readonly Mount[] = [], hostFs?: VirtualFileSystem) {
+		this.workingDir = workingDir || "/";
+		if (hostFs) {
+			for (const mount of mounts) {
+				let hostNode = hostFs.getNode(mount.hostPath);
+				if (!hostNode) {
+					hostNode = mount.readonly ? createVfsDir() : hostFs.mkdir(mount.hostPath, true);
+				}
+				this.vfs.bindMount(mount.containerPath, hostNode, Boolean(mount.readonly));
+			}
+		}
+	}
 
 	read(path: string): string | undefined {
-		return this.files.get(path);
+		return this.vfs.read(path, this.workingDir);
 	}
 
 	write(path: string, contents = ""): void {
-		this.files.set(path, contents);
+		this.vfs.write(path, contents, 0o644, this.workingDir);
 	}
 
-	delete(path: string): boolean {
-		return this.files.delete(path);
+	append(path: string, contents: string): void {
+		this.vfs.append(path, contents, this.workingDir);
+	}
+
+	delete(path: string, recursive = false): boolean {
+		return this.vfs.delete(path, recursive, this.workingDir);
 	}
 
 	has(path: string): boolean {
-		return this.files.has(path);
+		return this.vfs.isFile(path, this.workingDir);
+	}
+
+	exists(path: string): boolean {
+		return this.vfs.exists(path, this.workingDir);
+	}
+
+	isFile(path: string): boolean {
+		return this.vfs.isFile(path, this.workingDir);
+	}
+
+	isDirectory(path: string): boolean {
+		return this.vfs.isDirectory(path, this.workingDir);
+	}
+
+	mkdir(path: string, recursive = true): void {
+		this.vfs.mkdir(path, recursive, 0o755, this.workingDir);
+	}
+
+	readdir(path: string): string[] | undefined {
+		return this.vfs.readdir(path, this.workingDir);
 	}
 }

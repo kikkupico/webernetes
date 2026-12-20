@@ -1,10 +1,14 @@
 import {
+	V1ControllerRevision,
+	V1ControllerRevisionList,
 	V1DeleteOptions,
 	V1Deployment,
 	V1DeploymentList,
 	V1ReplicaSet,
 	V1ReplicaSetList,
 	V1Scale,
+	V1StatefulSet,
+	V1StatefulSetList,
 	V1Status,
 } from "../../models/index.js";
 
@@ -193,6 +197,120 @@ export interface AppsV1ApiReplaceNamespacedReplicaSetStatusRequest extends Write
 	body: V1ReplicaSet;
 }
 
+export interface AppsV1ApiCreateNamespacedStatefulSetRequest extends WriteRequest {
+	namespace: string;
+	body: V1StatefulSet;
+}
+
+export interface AppsV1ApiDeleteCollectionNamespacedStatefulSetRequest
+	extends ListRequest, DeleteRequest {
+	namespace: string;
+}
+
+export interface AppsV1ApiDeleteNamespacedStatefulSetRequest extends DeleteRequest {
+	name: string;
+	namespace: string;
+}
+
+export interface AppsV1ApiListStatefulSetForAllNamespacesRequest extends ListRequest {}
+
+export interface AppsV1ApiListNamespacedStatefulSetRequest extends ListRequest {
+	namespace: string;
+}
+
+export interface AppsV1ApiPatchNamespacedStatefulSetRequest extends PatchRequest {
+	name: string;
+	namespace: string;
+	body: unknown;
+}
+
+export interface AppsV1ApiPatchNamespacedStatefulSetScaleRequest extends PatchRequest {
+	name: string;
+	namespace: string;
+	body: unknown;
+}
+
+export interface AppsV1ApiPatchNamespacedStatefulSetStatusRequest extends PatchRequest {
+	name: string;
+	namespace: string;
+	body: unknown;
+}
+
+export interface AppsV1ApiReadNamespacedStatefulSetRequest {
+	name: string;
+	namespace: string;
+	pretty?: string;
+}
+
+export interface AppsV1ApiReadNamespacedStatefulSetScaleRequest {
+	name: string;
+	namespace: string;
+	pretty?: string;
+}
+
+export interface AppsV1ApiReadNamespacedStatefulSetStatusRequest {
+	name: string;
+	namespace: string;
+	pretty?: string;
+}
+
+export interface AppsV1ApiReplaceNamespacedStatefulSetRequest extends WriteRequest {
+	name: string;
+	namespace: string;
+	body: V1StatefulSet;
+}
+
+export interface AppsV1ApiReplaceNamespacedStatefulSetScaleRequest extends WriteRequest {
+	name: string;
+	namespace: string;
+	body: V1Scale;
+}
+
+export interface AppsV1ApiReplaceNamespacedStatefulSetStatusRequest extends WriteRequest {
+	name: string;
+	namespace: string;
+	body: V1StatefulSet;
+}
+
+export interface AppsV1ApiCreateNamespacedControllerRevisionRequest extends WriteRequest {
+	namespace: string;
+	body: V1ControllerRevision;
+}
+
+export interface AppsV1ApiDeleteCollectionNamespacedControllerRevisionRequest
+	extends ListRequest, DeleteRequest {
+	namespace: string;
+}
+
+export interface AppsV1ApiDeleteNamespacedControllerRevisionRequest extends DeleteRequest {
+	name: string;
+	namespace: string;
+}
+
+export interface AppsV1ApiListControllerRevisionForAllNamespacesRequest extends ListRequest {}
+
+export interface AppsV1ApiListNamespacedControllerRevisionRequest extends ListRequest {
+	namespace: string;
+}
+
+export interface AppsV1ApiPatchNamespacedControllerRevisionRequest extends PatchRequest {
+	name: string;
+	namespace: string;
+	body: unknown;
+}
+
+export interface AppsV1ApiReadNamespacedControllerRevisionRequest {
+	name: string;
+	namespace: string;
+	pretty?: string;
+}
+
+export interface AppsV1ApiReplaceNamespacedControllerRevisionRequest extends WriteRequest {
+	name: string;
+	namespace: string;
+	body: V1ControllerRevision;
+}
+
 export interface AppsV1Api {
 	createNamespacedDeployment(
 		request: AppsV1ApiCreateNamespacedDeploymentRequest,
@@ -307,4 +425,94 @@ export interface AppsV1Api {
 		request: AppsV1ApiReplaceNamespacedReplicaSetStatusRequest,
 		options?: unknown,
 	): Promise<V1ReplicaSet>;
+
+	createNamespacedStatefulSet(
+		request: AppsV1ApiCreateNamespacedStatefulSetRequest,
+		options?: unknown,
+	): Promise<V1StatefulSet>;
+	deleteCollectionNamespacedStatefulSet(
+		request: AppsV1ApiDeleteCollectionNamespacedStatefulSetRequest,
+		options?: unknown,
+	): Promise<V1Status>;
+	deleteNamespacedStatefulSet(
+		request: AppsV1ApiDeleteNamespacedStatefulSetRequest,
+		options?: unknown,
+	): Promise<V1Status>;
+	listStatefulSetForAllNamespaces(
+		request?: AppsV1ApiListStatefulSetForAllNamespacesRequest,
+		options?: unknown,
+	): Promise<V1StatefulSetList>;
+	listNamespacedStatefulSet(
+		request: AppsV1ApiListNamespacedStatefulSetRequest,
+		options?: unknown,
+	): Promise<V1StatefulSetList>;
+	patchNamespacedStatefulSet(
+		request: AppsV1ApiPatchNamespacedStatefulSetRequest,
+		options?: unknown,
+	): Promise<V1StatefulSet>;
+	patchNamespacedStatefulSetScale(
+		request: AppsV1ApiPatchNamespacedStatefulSetScaleRequest,
+		options?: unknown,
+	): Promise<V1Scale>;
+	patchNamespacedStatefulSetStatus(
+		request: AppsV1ApiPatchNamespacedStatefulSetStatusRequest,
+		options?: unknown,
+	): Promise<V1StatefulSet>;
+	readNamespacedStatefulSet(
+		request: AppsV1ApiReadNamespacedStatefulSetRequest,
+		options?: unknown,
+	): Promise<V1StatefulSet>;
+	readNamespacedStatefulSetScale(
+		request: AppsV1ApiReadNamespacedStatefulSetScaleRequest,
+		options?: unknown,
+	): Promise<V1Scale>;
+	readNamespacedStatefulSetStatus(
+		request: AppsV1ApiReadNamespacedStatefulSetStatusRequest,
+		options?: unknown,
+	): Promise<V1StatefulSet>;
+	replaceNamespacedStatefulSet(
+		request: AppsV1ApiReplaceNamespacedStatefulSetRequest,
+		options?: unknown,
+	): Promise<V1StatefulSet>;
+	replaceNamespacedStatefulSetScale(
+		request: AppsV1ApiReplaceNamespacedStatefulSetScaleRequest,
+		options?: unknown,
+	): Promise<V1Scale>;
+	replaceNamespacedStatefulSetStatus(
+		request: AppsV1ApiReplaceNamespacedStatefulSetStatusRequest,
+		options?: unknown,
+	): Promise<V1StatefulSet>;
+
+	createNamespacedControllerRevision(
+		request: AppsV1ApiCreateNamespacedControllerRevisionRequest,
+		options?: unknown,
+	): Promise<V1ControllerRevision>;
+	deleteCollectionNamespacedControllerRevision(
+		request: AppsV1ApiDeleteCollectionNamespacedControllerRevisionRequest,
+		options?: unknown,
+	): Promise<V1Status>;
+	deleteNamespacedControllerRevision(
+		request: AppsV1ApiDeleteNamespacedControllerRevisionRequest,
+		options?: unknown,
+	): Promise<V1Status>;
+	listControllerRevisionForAllNamespaces(
+		request?: AppsV1ApiListControllerRevisionForAllNamespacesRequest,
+		options?: unknown,
+	): Promise<V1ControllerRevisionList>;
+	listNamespacedControllerRevision(
+		request: AppsV1ApiListNamespacedControllerRevisionRequest,
+		options?: unknown,
+	): Promise<V1ControllerRevisionList>;
+	patchNamespacedControllerRevision(
+		request: AppsV1ApiPatchNamespacedControllerRevisionRequest,
+		options?: unknown,
+	): Promise<V1ControllerRevision>;
+	readNamespacedControllerRevision(
+		request: AppsV1ApiReadNamespacedControllerRevisionRequest,
+		options?: unknown,
+	): Promise<V1ControllerRevision>;
+	replaceNamespacedControllerRevision(
+		request: AppsV1ApiReplaceNamespacedControllerRevisionRequest,
+		options?: unknown,
+	): Promise<V1ControllerRevision>;
 }

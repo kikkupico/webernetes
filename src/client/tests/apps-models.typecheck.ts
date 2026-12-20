@@ -263,4 +263,98 @@ export type ModelCompatibility = [
 	Assert<
 		IsMutuallyAssignable<Fake.V1WindowsSecurityContextOptions, Real.V1WindowsSecurityContextOptions>
 	>,
+	Assert<
+		IsMutuallyAssignable<
+			Fake.V1AzureFilePersistentVolumeSource,
+			Real.V1AzureFilePersistentVolumeSource
+		>
+	>,
+	Assert<IsMutuallyAssignable<Fake.V1CSIPersistentVolumeSource, Real.V1CSIPersistentVolumeSource>>,
+	Assert<
+		IsMutuallyAssignable<Fake.V1CephFSPersistentVolumeSource, Real.V1CephFSPersistentVolumeSource>
+	>,
+	Assert<
+		IsMutuallyAssignable<Fake.V1CinderPersistentVolumeSource, Real.V1CinderPersistentVolumeSource>
+	>,
+	Assert<IsMutuallyAssignable<Fake.V1ConfigMap, Real.V1ConfigMap>>,
+	Assert<IsMutuallyAssignable<Fake.V1ConfigMapList, Real.V1ConfigMapList>>,
+	Assert<IsMutuallyAssignable<Fake.V1ControllerRevision, Real.V1ControllerRevision>>,
+	Assert<IsMutuallyAssignable<Fake.V1ControllerRevisionList, Real.V1ControllerRevisionList>>,
+	Assert<
+		IsMutuallyAssignable<Fake.V1FlexPersistentVolumeSource, Real.V1FlexPersistentVolumeSource>
+	>,
+	Assert<
+		IsMutuallyAssignable<
+			Fake.V1GlusterfsPersistentVolumeSource,
+			Real.V1GlusterfsPersistentVolumeSource
+		>
+	>,
+	Assert<
+		IsMutuallyAssignable<Fake.V1ISCSIPersistentVolumeSource, Real.V1ISCSIPersistentVolumeSource>
+	>,
+	Assert<IsMutuallyAssignable<Fake.V1LocalVolumeSource, Real.V1LocalVolumeSource>>,
+	Assert<IsMutuallyAssignable<Fake.V1ModifyVolumeStatus, Real.V1ModifyVolumeStatus>>,
+	Assert<IsMutuallyAssignable<Fake.V1PersistentVolume, Real.V1PersistentVolume>>,
+	Assert<IsMutuallyAssignable<Fake.V1PersistentVolumeClaim, Real.V1PersistentVolumeClaim>>,
+	Assert<
+		IsMutuallyAssignable<
+			Fake.V1PersistentVolumeClaimCondition,
+			Real.V1PersistentVolumeClaimCondition
+		>
+	>,
+	Assert<IsMutuallyAssignable<Fake.V1PersistentVolumeClaimList, Real.V1PersistentVolumeClaimList>>,
+	Assert<
+		IsMutuallyAssignable<Fake.V1PersistentVolumeClaimStatus, Real.V1PersistentVolumeClaimStatus>
+	>,
+	Assert<IsMutuallyAssignable<Fake.V1PersistentVolumeList, Real.V1PersistentVolumeList>>,
+	Assert<IsMutuallyAssignable<Fake.V1PersistentVolumeSpec, Real.V1PersistentVolumeSpec>>,
+	Assert<IsMutuallyAssignable<Fake.V1PersistentVolumeStatus, Real.V1PersistentVolumeStatus>>,
+	Assert<IsMutuallyAssignable<Fake.V1RBDPersistentVolumeSource, Real.V1RBDPersistentVolumeSource>>,
+	Assert<
+		IsMutuallyAssignable<
+			Fake.V1RollingUpdateStatefulSetStrategy,
+			Real.V1RollingUpdateStatefulSetStrategy
+		>
+	>,
+	Assert<
+		IsMutuallyAssignable<Fake.V1ScaleIOPersistentVolumeSource, Real.V1ScaleIOPersistentVolumeSource>
+	>,
+	Assert<IsMutuallyAssignable<Fake.V1Secret, Real.V1Secret>>,
+	Assert<IsMutuallyAssignable<Fake.V1SecretList, Real.V1SecretList>>,
+	Assert<IsMutuallyAssignable<Fake.V1SecretReference, Real.V1SecretReference>>,
+	Assert<IsMutuallyAssignable<Fake.V1StatefulSet, Real.V1StatefulSet>>,
+	Assert<IsMutuallyAssignable<Fake.V1StatefulSetCondition, Real.V1StatefulSetCondition>>,
+	Assert<IsMutuallyAssignable<Fake.V1StatefulSetList, Real.V1StatefulSetList>>,
+	Assert<IsMutuallyAssignable<Fake.V1StatefulSetOrdinals, Real.V1StatefulSetOrdinals>>,
+	Assert<
+		IsMutuallyAssignable<
+			Fake.V1StatefulSetPersistentVolumeClaimRetentionPolicy,
+			Real.V1StatefulSetPersistentVolumeClaimRetentionPolicy
+		>
+	>,
+	Assert<IsMutuallyAssignable<Fake.V1StatefulSetSpec, Real.V1StatefulSetSpec>>,
+	Assert<IsMutuallyAssignable<Fake.V1StatefulSetStatus, Real.V1StatefulSetStatus>>,
+	Assert<IsMutuallyAssignable<Fake.V1StatefulSetUpdateStrategy, Real.V1StatefulSetUpdateStrategy>>,
+	Assert<IsMutuallyAssignable<Fake.V1StorageClass, Real.V1StorageClass>>,
+	Assert<IsMutuallyAssignable<Fake.V1StorageClassList, Real.V1StorageClassList>>,
+	Assert<
+		IsMutuallyAssignable<
+			Fake.V1StorageOSPersistentVolumeSource,
+			Real.V1StorageOSPersistentVolumeSource
+		>
+	>,
+	Assert<
+		IsMutuallyAssignable<
+			Fake.V1TopologySelectorLabelRequirement,
+			Real.V1TopologySelectorLabelRequirement
+		>
+	>,
+	Assert<IsMutuallyAssignable<Fake.V1TopologySelectorTerm, Real.V1TopologySelectorTerm>>,
+	Assert<IsMutuallyAssignable<Fake.V1VolumeAttachment, Real.V1VolumeAttachment>>,
+	Assert<IsMutuallyAssignable<Fake.V1VolumeAttachmentList, Real.V1VolumeAttachmentList>>,
+	Assert<IsMutuallyAssignable<Fake.V1VolumeAttachmentSource, Real.V1VolumeAttachmentSource>>,
+	Assert<IsMutuallyAssignable<Fake.V1VolumeAttachmentSpec, Real.V1VolumeAttachmentSpec>>,
+	Assert<IsMutuallyAssignable<Fake.V1VolumeAttachmentStatus, Real.V1VolumeAttachmentStatus>>,
+	Assert<IsMutuallyAssignable<Fake.V1VolumeError, Real.V1VolumeError>>,
+	Assert<IsMutuallyAssignable<Fake.V1VolumeNodeAffinity, Real.V1VolumeNodeAffinity>>,
 ];

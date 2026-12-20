@@ -11,9 +11,17 @@ import {
 export type ModeledObject =
 	| k8s.V1Deployment
 	| k8s.V1ReplicaSet
+	| k8s.V1StatefulSet
+	| k8s.V1ControllerRevision
 	| k8s.V1Node
 	| k8s.V1Pod
 	| k8s.V1Service
+	| k8s.V1ConfigMap
+	| k8s.V1Secret
+	| k8s.V1PersistentVolume
+	| k8s.V1PersistentVolumeClaim
+	| k8s.V1StorageClass
+	| k8s.V1VolumeAttachment
 	| k8s.V1EndpointSlice;
 
 // Models kubernetes/pkg/controller/garbagecollector/graph.go objectReference.

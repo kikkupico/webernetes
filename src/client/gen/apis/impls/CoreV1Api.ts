@@ -2,10 +2,14 @@ import { getClock } from "../../../../clock-context.js";
 import { retryConflicts } from "../../../../retry.js";
 import { strategicMergePatch } from "../../../../apimachinery/pkg/util/strategicpatch/patch.js";
 import {
+	ConfigMapStore,
 	EventStore,
 	NamespaceStore,
 	NodeStore,
+	PersistentVolumeClaimStore,
+	PersistentVolumeStore,
 	PodStore,
+	SecretStore,
 	ServiceStore,
 } from "../../../../cluster/storage/index.js";
 import type { NodePortRange } from "../../../../cluster/storage/index.js";
@@ -19,10 +23,18 @@ import { PatchStrategy } from "../../../patch.js";
 import {
 	CoreV1EventList,
 	V1Binding,
+	V1ConfigMap,
+	V1ConfigMapList,
 	V1Namespace,
 	V1NamespaceList,
 	V1NodeList,
+	V1PersistentVolume,
+	V1PersistentVolumeClaim,
+	V1PersistentVolumeClaimList,
+	V1PersistentVolumeList,
 	V1PodList,
+	V1Secret,
+	V1SecretList,
 	V1ServiceList,
 	V1Status,
 } from "../../models/index.js";
@@ -67,6 +79,43 @@ import type {
 	CoreV1ApiReplaceNamespacedServiceRequest,
 	CoreV1ApiReplaceNamespaceRequest,
 	CoreV1ApiReplaceNodeRequest,
+	CoreV1ApiCreateNamespacedConfigMapRequest,
+	CoreV1ApiDeleteCollectionNamespacedConfigMapRequest,
+	CoreV1ApiDeleteNamespacedConfigMapRequest,
+	CoreV1ApiListConfigMapForAllNamespacesRequest,
+	CoreV1ApiListNamespacedConfigMapRequest,
+	CoreV1ApiPatchNamespacedConfigMapRequest,
+	CoreV1ApiReadNamespacedConfigMapRequest,
+	CoreV1ApiReplaceNamespacedConfigMapRequest,
+	CoreV1ApiCreateNamespacedSecretRequest,
+	CoreV1ApiDeleteCollectionNamespacedSecretRequest,
+	CoreV1ApiDeleteNamespacedSecretRequest,
+	CoreV1ApiListNamespacedSecretRequest,
+	CoreV1ApiListSecretForAllNamespacesRequest,
+	CoreV1ApiPatchNamespacedSecretRequest,
+	CoreV1ApiReadNamespacedSecretRequest,
+	CoreV1ApiReplaceNamespacedSecretRequest,
+	CoreV1ApiCreatePersistentVolumeRequest,
+	CoreV1ApiDeleteCollectionPersistentVolumeRequest,
+	CoreV1ApiDeletePersistentVolumeRequest,
+	CoreV1ApiListPersistentVolumeRequest,
+	CoreV1ApiPatchPersistentVolumeRequest,
+	CoreV1ApiPatchPersistentVolumeStatusRequest,
+	CoreV1ApiReadPersistentVolumeRequest,
+	CoreV1ApiReadPersistentVolumeStatusRequest,
+	CoreV1ApiReplacePersistentVolumeRequest,
+	CoreV1ApiReplacePersistentVolumeStatusRequest,
+	CoreV1ApiCreateNamespacedPersistentVolumeClaimRequest,
+	CoreV1ApiDeleteCollectionNamespacedPersistentVolumeClaimRequest,
+	CoreV1ApiDeleteNamespacedPersistentVolumeClaimRequest,
+	CoreV1ApiListNamespacedPersistentVolumeClaimRequest,
+	CoreV1ApiListPersistentVolumeClaimForAllNamespacesRequest,
+	CoreV1ApiPatchNamespacedPersistentVolumeClaimRequest,
+	CoreV1ApiPatchNamespacedPersistentVolumeClaimStatusRequest,
+	CoreV1ApiReadNamespacedPersistentVolumeClaimRequest,
+	CoreV1ApiReadNamespacedPersistentVolumeClaimStatusRequest,
+	CoreV1ApiReplaceNamespacedPersistentVolumeClaimRequest,
+	CoreV1ApiReplaceNamespacedPersistentVolumeClaimStatusRequest,
 } from "../types/CoreV1Api.js";
 import { rethrowApiErrors } from "./errors.js";
 import { listResourceVersionOptions, validateDeletePreconditions } from "./resource-version.js";
@@ -86,6 +135,10 @@ export class CoreV1Api implements CoreV1ApiInterface {
 	private readonly events: Store<CoreV1Event>;
 	private readonly pods: PodStore;
 	private readonly services: Store<V1Service>;
+	private readonly configMaps: Store<V1ConfigMap>;
+	private readonly secrets: Store<V1Secret>;
+	private readonly persistentVolumes: Store<V1PersistentVolume>;
+	private readonly persistentVolumeClaims: Store<V1PersistentVolumeClaim>;
 
 	public constructor(options: CoreV1ApiOptions) {
 		this.ctx = options.ctx;
@@ -97,6 +150,10 @@ export class CoreV1Api implements CoreV1ApiInterface {
 			serviceCIDR: options.serviceCIDR,
 			nodePortRange: options.nodePortRange,
 		});
+		this.configMaps = new ConfigMapStore(this.ctx, options.etcd);
+		this.secrets = new SecretStore(this.ctx, options.etcd);
+		this.persistentVolumes = new PersistentVolumeStore(this.ctx, options.etcd);
+		this.persistentVolumeClaims = new PersistentVolumeClaimStore(this.ctx, options.etcd);
 	}
 
 	public async createNamespacedEvent(
@@ -636,6 +693,520 @@ export class CoreV1Api implements CoreV1ApiInterface {
 				patched.metadata ??= {};
 				patched.metadata.name = request.name;
 				return await this.nodes.update(request.name, patched);
+			});
+		});
+	}
+
+	public async createNamespacedConfigMap(
+		request: CoreV1ApiCreateNamespacedConfigMapRequest,
+	): Promise<V1ConfigMap> {
+		return await rethrowApiErrors(async () => {
+			request.body.metadata ??= {};
+			request.body.metadata.namespace ??= request.namespace;
+			return await this.configMaps.create(request.body);
+		});
+	}
+
+	public async deleteCollectionNamespacedConfigMap(
+		request: CoreV1ApiDeleteCollectionNamespacedConfigMapRequest,
+	): Promise<V1Status> {
+		return await rethrowApiErrors(async () => {
+			const list = await this.listResources(this.configMaps, request.namespace, request);
+			for (const item of list.items) {
+				const name = item.metadata?.name;
+				if (name) {
+					await deleteResource(
+						this.ctx,
+						this.configMaps,
+						"ConfigMap",
+						name,
+						request.namespace,
+						request,
+					);
+				}
+			}
+			return { status: "Success" };
+		});
+	}
+
+	public async deleteNamespacedConfigMap(
+		request: CoreV1ApiDeleteNamespacedConfigMapRequest,
+	): Promise<V1Status> {
+		return await rethrowApiErrors(async () => {
+			await deleteResource(
+				this.ctx,
+				this.configMaps,
+				"ConfigMap",
+				request.name,
+				request.namespace,
+				request,
+			);
+			return { status: "Success" };
+		});
+	}
+
+	public async listConfigMapForAllNamespaces(
+		request: CoreV1ApiListConfigMapForAllNamespacesRequest = {},
+	): Promise<V1ConfigMapList> {
+		return await this.listResources(this.configMaps, undefined, request);
+	}
+
+	public async listNamespacedConfigMap(
+		request: CoreV1ApiListNamespacedConfigMapRequest,
+	): Promise<V1ConfigMapList> {
+		return await this.listResources(this.configMaps, request.namespace, request);
+	}
+
+	public async patchNamespacedConfigMap(
+		request: CoreV1ApiPatchNamespacedConfigMapRequest,
+		options?: unknown,
+	): Promise<V1ConfigMap> {
+		return await this.patchNamespacedResource(this.configMaps, "ConfigMap", request, options);
+	}
+
+	public async readNamespacedConfigMap(
+		request: CoreV1ApiReadNamespacedConfigMapRequest,
+	): Promise<V1ConfigMap> {
+		return await rethrowApiErrors(async () => {
+			const item = await this.configMaps.get(request.name, request.namespace);
+			if (!item) {
+				throw new NotFound(`configmaps "${request.name}" not found`);
+			}
+			return item;
+		});
+	}
+
+	public async replaceNamespacedConfigMap(
+		request: CoreV1ApiReplaceNamespacedConfigMapRequest,
+	): Promise<V1ConfigMap> {
+		return await this.replaceNamespacedResource(this.configMaps, request);
+	}
+
+	public async createNamespacedSecret(
+		request: CoreV1ApiCreateNamespacedSecretRequest,
+	): Promise<V1Secret> {
+		return await rethrowApiErrors(async () => {
+			request.body.metadata ??= {};
+			request.body.metadata.namespace ??= request.namespace;
+			return await this.secrets.create(request.body);
+		});
+	}
+
+	public async deleteCollectionNamespacedSecret(
+		request: CoreV1ApiDeleteCollectionNamespacedSecretRequest,
+	): Promise<V1Status> {
+		return await rethrowApiErrors(async () => {
+			const list = await this.listResources(this.secrets, request.namespace, request);
+			for (const item of list.items) {
+				const name = item.metadata?.name;
+				if (name) {
+					await deleteResource(this.ctx, this.secrets, "Secret", name, request.namespace, request);
+				}
+			}
+			return { status: "Success" };
+		});
+	}
+
+	public async deleteNamespacedSecret(
+		request: CoreV1ApiDeleteNamespacedSecretRequest,
+	): Promise<V1Status> {
+		return await rethrowApiErrors(async () => {
+			await deleteResource(
+				this.ctx,
+				this.secrets,
+				"Secret",
+				request.name,
+				request.namespace,
+				request,
+			);
+			return { status: "Success" };
+		});
+	}
+
+	public async listNamespacedSecret(
+		request: CoreV1ApiListNamespacedSecretRequest,
+	): Promise<V1SecretList> {
+		return await this.listResources(this.secrets, request.namespace, request);
+	}
+
+	public async listSecretForAllNamespaces(
+		request: CoreV1ApiListSecretForAllNamespacesRequest = {},
+	): Promise<V1SecretList> {
+		return await this.listResources(this.secrets, undefined, request);
+	}
+
+	public async patchNamespacedSecret(
+		request: CoreV1ApiPatchNamespacedSecretRequest,
+		options?: unknown,
+	): Promise<V1Secret> {
+		return await this.patchNamespacedResource(this.secrets, "Secret", request, options);
+	}
+
+	public async readNamespacedSecret(
+		request: CoreV1ApiReadNamespacedSecretRequest,
+	): Promise<V1Secret> {
+		return await rethrowApiErrors(async () => {
+			const item = await this.secrets.get(request.name, request.namespace);
+			if (!item) {
+				throw new NotFound(`secrets "${request.name}" not found`);
+			}
+			return item;
+		});
+	}
+
+	public async replaceNamespacedSecret(
+		request: CoreV1ApiReplaceNamespacedSecretRequest,
+	): Promise<V1Secret> {
+		return await this.replaceNamespacedResource(this.secrets, request);
+	}
+
+	public async createPersistentVolume(
+		request: CoreV1ApiCreatePersistentVolumeRequest,
+	): Promise<V1PersistentVolume> {
+		return await rethrowApiErrors(async () => await this.persistentVolumes.create(request.body));
+	}
+
+	public async deleteCollectionPersistentVolume(
+		request: CoreV1ApiDeleteCollectionPersistentVolumeRequest = {},
+	): Promise<V1Status> {
+		return await rethrowApiErrors(async () => {
+			const list = await this.listResources(this.persistentVolumes, undefined, request);
+			for (const item of list.items) {
+				const name = item.metadata?.name;
+				if (name) {
+					await deleteResource(
+						this.ctx,
+						this.persistentVolumes,
+						"PersistentVolume",
+						name,
+						undefined,
+						request,
+					);
+				}
+			}
+			return { status: "Success" };
+		});
+	}
+
+	public async deletePersistentVolume(
+		request: CoreV1ApiDeletePersistentVolumeRequest,
+	): Promise<V1PersistentVolume> {
+		return await rethrowApiErrors(
+			async () =>
+				await deleteResource(
+					this.ctx,
+					this.persistentVolumes,
+					"PersistentVolume",
+					request.name,
+					undefined,
+					request,
+				),
+		);
+	}
+
+	public async listPersistentVolume(
+		request: CoreV1ApiListPersistentVolumeRequest = {},
+	): Promise<V1PersistentVolumeList> {
+		return await this.listResources(this.persistentVolumes, undefined, request);
+	}
+
+	public async patchPersistentVolume(
+		request: CoreV1ApiPatchPersistentVolumeRequest,
+		options?: unknown,
+	): Promise<V1PersistentVolume> {
+		return await rethrowApiErrors(async () => {
+			const patchStrategy = validatePodPatchContentType(options);
+			return await retryConflicts(this.ctx, async () => {
+				const current = await this.persistentVolumes.get(request.name);
+				if (!current) {
+					throw new NotFound(`persistentvolumes "${request.name}" not found`);
+				}
+				validatePatchName(request.body, request.name);
+				const patched =
+					patchStrategy === PatchStrategy.StrategicMergePatch
+						? strategicMergePatch(current, request.body)
+						: mergePatch(current, request.body);
+				patched.metadata ??= {};
+				patched.metadata.name = request.name;
+				return await this.persistentVolumes.update(request.name, patched);
+			});
+		});
+	}
+
+	public async patchPersistentVolumeStatus(
+		request: CoreV1ApiPatchPersistentVolumeStatusRequest,
+		options?: unknown,
+	): Promise<V1PersistentVolume> {
+		return await rethrowApiErrors(async () => {
+			validatePodPatchContentType(options);
+			return await retryConflicts(this.ctx, async () => {
+				const current = await this.persistentVolumes.get(request.name);
+				if (!current) {
+					throw new NotFound(`persistentvolumes "${request.name}" not found`);
+				}
+				validatePatchName(request.body, request.name);
+				const patched = mergePatch(current, request.body);
+				current.status = patched.status;
+				return await this.persistentVolumes.update(request.name, current, {
+					skipValidateUpdate: true,
+				});
+			});
+		});
+	}
+
+	public async readPersistentVolume(
+		request: CoreV1ApiReadPersistentVolumeRequest,
+	): Promise<V1PersistentVolume> {
+		return await rethrowApiErrors(async () => {
+			const item = await this.persistentVolumes.get(request.name);
+			if (!item) {
+				throw new NotFound(`persistentvolumes "${request.name}" not found`);
+			}
+			return item;
+		});
+	}
+
+	public async readPersistentVolumeStatus(
+		request: CoreV1ApiReadPersistentVolumeStatusRequest,
+	): Promise<V1PersistentVolume> {
+		return await this.readPersistentVolume(request);
+	}
+
+	public async replacePersistentVolume(
+		request: CoreV1ApiReplacePersistentVolumeRequest,
+	): Promise<V1PersistentVolume> {
+		return await rethrowApiErrors(async () => {
+			const replace = async () => {
+				request.body.metadata ??= {};
+				request.body.metadata.name = request.name;
+				return await this.persistentVolumes.update(request.name, request.body);
+			};
+			if (request.body.metadata?.resourceVersion) {
+				return await replace();
+			}
+			return await retryConflicts(this.ctx, replace);
+		});
+	}
+
+	public async replacePersistentVolumeStatus(
+		request: CoreV1ApiReplacePersistentVolumeStatusRequest,
+	): Promise<V1PersistentVolume> {
+		return await rethrowApiErrors(async () => {
+			const current = await this.persistentVolumes.get(request.name);
+			if (!current) {
+				throw new NotFound(`persistentvolumes "${request.name}" not found`);
+			}
+			current.status = request.body.status;
+			return await this.persistentVolumes.update(request.name, current, {
+				skipValidateUpdate: true,
+			});
+		});
+	}
+
+	public async createNamespacedPersistentVolumeClaim(
+		request: CoreV1ApiCreateNamespacedPersistentVolumeClaimRequest,
+	): Promise<V1PersistentVolumeClaim> {
+		return await rethrowApiErrors(async () => {
+			request.body.metadata ??= {};
+			request.body.metadata.namespace ??= request.namespace;
+			return await this.persistentVolumeClaims.create(request.body);
+		});
+	}
+
+	public async deleteCollectionNamespacedPersistentVolumeClaim(
+		request: CoreV1ApiDeleteCollectionNamespacedPersistentVolumeClaimRequest,
+	): Promise<V1Status> {
+		return await rethrowApiErrors(async () => {
+			const list = await this.listResources(
+				this.persistentVolumeClaims,
+				request.namespace,
+				request,
+			);
+			for (const item of list.items) {
+				const name = item.metadata?.name;
+				if (name) {
+					await deleteResource(
+						this.ctx,
+						this.persistentVolumeClaims,
+						"PersistentVolumeClaim",
+						name,
+						request.namespace,
+						request,
+					);
+				}
+			}
+			return { status: "Success" };
+		});
+	}
+
+	public async deleteNamespacedPersistentVolumeClaim(
+		request: CoreV1ApiDeleteNamespacedPersistentVolumeClaimRequest,
+	): Promise<V1PersistentVolumeClaim> {
+		return await rethrowApiErrors(
+			async () =>
+				await deleteResource(
+					this.ctx,
+					this.persistentVolumeClaims,
+					"PersistentVolumeClaim",
+					request.name,
+					request.namespace,
+					request,
+				),
+		);
+	}
+
+	public async listNamespacedPersistentVolumeClaim(
+		request: CoreV1ApiListNamespacedPersistentVolumeClaimRequest,
+	): Promise<V1PersistentVolumeClaimList> {
+		return await this.listResources(this.persistentVolumeClaims, request.namespace, request);
+	}
+
+	public async listPersistentVolumeClaimForAllNamespaces(
+		request: CoreV1ApiListPersistentVolumeClaimForAllNamespacesRequest = {},
+	): Promise<V1PersistentVolumeClaimList> {
+		return await this.listResources(this.persistentVolumeClaims, undefined, request);
+	}
+
+	public async patchNamespacedPersistentVolumeClaim(
+		request: CoreV1ApiPatchNamespacedPersistentVolumeClaimRequest,
+		options?: unknown,
+	): Promise<V1PersistentVolumeClaim> {
+		return await this.patchNamespacedResource(
+			this.persistentVolumeClaims,
+			"PersistentVolumeClaim",
+			request,
+			options,
+		);
+	}
+
+	public async patchNamespacedPersistentVolumeClaimStatus(
+		request: CoreV1ApiPatchNamespacedPersistentVolumeClaimStatusRequest,
+		options?: unknown,
+	): Promise<V1PersistentVolumeClaim> {
+		return await rethrowApiErrors(async () => {
+			validatePodPatchContentType(options);
+			return await retryConflicts(this.ctx, async () => {
+				const current = await this.persistentVolumeClaims.get(request.name, request.namespace);
+				if (!current) {
+					throw new NotFound(`persistentvolumeclaims "${request.name}" not found`);
+				}
+				validatePatchName(request.body, request.name);
+				const patched = mergePatch(current, request.body);
+				current.status = patched.status;
+				return await this.persistentVolumeClaims.update(request.name, current, {
+					skipValidateUpdate: true,
+				});
+			});
+		});
+	}
+
+	public async readNamespacedPersistentVolumeClaim(
+		request: CoreV1ApiReadNamespacedPersistentVolumeClaimRequest,
+	): Promise<V1PersistentVolumeClaim> {
+		return await rethrowApiErrors(async () => {
+			const item = await this.persistentVolumeClaims.get(request.name, request.namespace);
+			if (!item) {
+				throw new NotFound(`persistentvolumeclaims "${request.name}" not found`);
+			}
+			return item;
+		});
+	}
+
+	public async readNamespacedPersistentVolumeClaimStatus(
+		request: CoreV1ApiReadNamespacedPersistentVolumeClaimStatusRequest,
+	): Promise<V1PersistentVolumeClaim> {
+		return await this.readNamespacedPersistentVolumeClaim(request);
+	}
+
+	public async replaceNamespacedPersistentVolumeClaim(
+		request: CoreV1ApiReplaceNamespacedPersistentVolumeClaimRequest,
+	): Promise<V1PersistentVolumeClaim> {
+		return await this.replaceNamespacedResource(this.persistentVolumeClaims, request);
+	}
+
+	public async replaceNamespacedPersistentVolumeClaimStatus(
+		request: CoreV1ApiReplaceNamespacedPersistentVolumeClaimStatusRequest,
+	): Promise<V1PersistentVolumeClaim> {
+		return await rethrowApiErrors(async () => {
+			const current = await this.persistentVolumeClaims.get(request.name, request.namespace);
+			if (!current) {
+				throw new NotFound(`persistentvolumeclaims "${request.name}" not found`);
+			}
+			current.status = request.body.status;
+			return await this.persistentVolumeClaims.update(request.name, current, {
+				skipValidateUpdate: true,
+			});
+		});
+	}
+
+	private async listResources<
+		T extends V1ConfigMap | V1Secret | V1PersistentVolume | V1PersistentVolumeClaim,
+	>(
+		store: Store<T>,
+		namespace: string | undefined,
+		request: {
+			_continue?: string;
+			fieldSelector?: string;
+			labelSelector?: string;
+			resourceVersion?: string;
+			resourceVersionMatch?: string;
+		},
+	): Promise<{ metadata: { resourceVersion: string }; items: T[] }> {
+		return await rethrowApiErrors(async () => {
+			const selector = parseLabelSelector(request.labelSelector);
+			const fieldSelector = parseFieldSelector(request.fieldSelector);
+			const list = await store.listWithResourceVersion(
+				namespace,
+				listResourceVersionOptions(request),
+			);
+			return {
+				metadata: {
+					resourceVersion: list.resourceVersion,
+				},
+				items: filterByFields(filterByLabels(list.items, selector), fieldSelector),
+			};
+		});
+	}
+
+	private async replaceNamespacedResource<
+		T extends V1ConfigMap | V1Secret | V1PersistentVolumeClaim,
+	>(store: Store<T>, request: { name: string; namespace: string; body: T }): Promise<T> {
+		return await rethrowApiErrors(async () => {
+			const replace = async () => {
+				request.body.metadata ??= {};
+				request.body.metadata.name = request.name;
+				request.body.metadata.namespace ??= request.namespace;
+				return await store.update(request.name, request.body);
+			};
+			if (request.body.metadata?.resourceVersion) {
+				return await replace();
+			}
+			return await retryConflicts(this.ctx, replace);
+		});
+	}
+
+	private async patchNamespacedResource<T extends V1ConfigMap | V1Secret | V1PersistentVolumeClaim>(
+		store: Store<T>,
+		kind: string,
+		request: { name: string; namespace: string; body: unknown },
+		options?: unknown,
+	): Promise<T> {
+		return await rethrowApiErrors(async () => {
+			const patchStrategy = validatePodPatchContentType(options);
+			return await retryConflicts(this.ctx, async () => {
+				const current = await store.get(request.name, request.namespace);
+				if (!current) {
+					throw new NotFound(`${kind.toLowerCase()}s "${request.name}" not found`);
+				}
+				validatePatchName(request.body, request.name);
+				const patched =
+					patchStrategy === PatchStrategy.StrategicMergePatch
+						? strategicMergePatch(current, request.body)
+						: mergePatch(current, request.body);
+				patched.metadata ??= {};
+				patched.metadata.name = request.name;
+				patched.metadata.namespace ??= request.namespace;
+				return await store.update(request.name, patched);
 			});
 		});
 	}

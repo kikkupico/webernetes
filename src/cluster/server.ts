@@ -2,6 +2,7 @@ import { Cluster } from "./cluster.js";
 import type { ClusterNetwork } from "./cni/index.js";
 import {
 	InProcessRuntimeService,
+	VirtualFileSystem,
 	type DnsConfig,
 	type ImageManagerService,
 	type RuntimeDiagnostics,
@@ -30,6 +31,7 @@ export class Server {
 	cluster: Cluster;
 	node: V1Node;
 	kubelet: Kubelet;
+	hostFs: VirtualFileSystem;
 	runtime: InProcessRuntimeService;
 	runtimeService: RuntimeService;
 	imageService: ImageManagerService;
@@ -52,7 +54,12 @@ export class Server {
 		this.cluster = cluster;
 		const now = cluster.clock.now();
 		this.node = {
-			metadata: { name: this.name },
+			metadata: {
+				name: this.name,
+				labels: {
+					"kubernetes.io/hostname": this.name,
+				},
+			},
 			spec: {
 				podCIDR: this.podCIDR,
 			},
@@ -74,6 +81,7 @@ export class Server {
 				],
 			},
 		};
+		this.hostFs = new VirtualFileSystem();
 		this.runtime = new InProcessRuntimeService({
 			ctx: cluster.ctx,
 			kubeConfig: cluster.kubeConfig,
@@ -81,6 +89,7 @@ export class Server {
 			podCIDR: this.podCIDR,
 			imageRegistry: cluster.imageRegistry,
 			idPrefix: `${this.name}-`,
+			hostFs: this.hostFs,
 		});
 		this.runtimeService = this.runtime;
 		this.imageService = this.runtime;
@@ -103,6 +112,9 @@ export class Server {
 				network: this.network,
 				node: this.node,
 				hostDNSConfig: this.dnsConfig,
+				hostFs: this.hostFs,
+				pvVolumes: cluster.pvVolumes,
+				enforceVolumeAttachments: true,
 			},
 			this.name,
 			this.name,

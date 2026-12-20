@@ -1,3 +1,4 @@
 export * from "./AppsV1Api.js";
 export * from "./CoreV1Api.js";
 export * from "./DiscoveryV1Api.js";
+export * from "./StorageV1Api.js";

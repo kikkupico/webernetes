@@ -4,12 +4,22 @@ import {
 	AppsV1Api as AppsV1ApiImpl,
 	CoreV1Api as CoreV1ApiImpl,
 	DiscoveryV1Api as DiscoveryV1ApiImpl,
+	StorageV1Api as StorageV1ApiImpl,
 } from "../gen/apis/impls/index.js";
-import type { AppsV1Api, CoreV1Api, DiscoveryV1Api } from "../gen/apis/types/index.js";
+import type {
+	AppsV1Api,
+	CoreV1Api,
+	DiscoveryV1Api,
+	StorageV1Api,
+} from "../gen/apis/types/index.js";
 import type {
 	CoreV1Event,
 	CoreV1EventList,
 	V1Binding,
+	V1ConfigMap,
+	V1ConfigMapList,
+	V1ControllerRevision,
+	V1ControllerRevisionList,
 	V1Deployment,
 	V1DeploymentList,
 	V1EndpointSlice,
@@ -18,14 +28,26 @@ import type {
 	V1NamespaceList,
 	V1Node,
 	V1NodeList,
+	V1PersistentVolume,
+	V1PersistentVolumeClaim,
+	V1PersistentVolumeClaimList,
+	V1PersistentVolumeList,
 	V1Pod,
 	V1PodList,
 	V1ReplicaSet,
 	V1ReplicaSetList,
 	V1Scale,
+	V1Secret,
+	V1SecretList,
 	V1Service,
 	V1ServiceList,
+	V1StatefulSet,
+	V1StatefulSetList,
 	V1Status,
+	V1StorageClass,
+	V1StorageClassList,
+	V1VolumeAttachment,
+	V1VolumeAttachmentList,
 } from "../gen/models/index.js";
 import type { KubeClient } from "../types.js";
 import type { MaybePromise } from "../../promise.js";
@@ -51,70 +73,126 @@ export type ClientReactor<TObj = unknown, TErr = Error | undefined> = (
 
 export type TestKubeClientObject =
 	| CoreV1Event
+	| V1ConfigMap
+	| V1ControllerRevision
 	| V1Deployment
 	| V1EndpointSlice
 	| V1Namespace
 	| V1Node
+	| V1PersistentVolume
+	| V1PersistentVolumeClaim
 	| V1Pod
 	| V1ReplicaSet
-	| V1Service;
+	| V1Secret
+	| V1Service
+	| V1StatefulSet
+	| V1StorageClass
+	| V1VolumeAttachment;
 
 type ClientReactionObjects = {
 	create: {
 		events: CoreV1Event;
 		deployments: V1Deployment;
+		statefulsets: V1StatefulSet;
+		controllerrevisions: V1ControllerRevision;
 		namespaces: V1Namespace;
 		nodes: V1Node;
 		pods: V1Pod | V1Binding;
 		services: V1Service;
+		configmaps: V1ConfigMap;
+		secrets: V1Secret;
+		persistentvolumes: V1PersistentVolume;
+		persistentvolumeclaims: V1PersistentVolumeClaim;
+		storageclasses: V1StorageClass;
+		volumeattachments: V1VolumeAttachment;
 		replicasets: V1ReplicaSet;
 		endpointslices: V1EndpointSlice;
 	};
 	delete: {
 		events: V1Status;
 		deployments: V1Status;
+		statefulsets: V1Status;
+		controllerrevisions: V1Status;
 		namespaces: V1Status;
 		nodes: V1Status;
 		pods: V1Pod;
 		services: V1Service;
+		configmaps: V1Status;
+		secrets: V1Status;
+		persistentvolumes: V1PersistentVolume | V1Status;
+		persistentvolumeclaims: V1PersistentVolumeClaim | V1Status;
+		storageclasses: V1StorageClass | V1Status;
+		volumeattachments: V1VolumeAttachment | V1Status;
 		replicasets: V1Status;
 		endpointslices: V1Status;
 	};
 	get: {
 		events: CoreV1Event;
 		deployments: V1Deployment | V1Scale;
+		statefulsets: V1StatefulSet | V1Scale;
+		controllerrevisions: V1ControllerRevision;
 		namespaces: V1Namespace;
 		nodes: V1Node;
 		pods: V1Pod;
 		services: V1Service;
+		configmaps: V1ConfigMap;
+		secrets: V1Secret;
+		persistentvolumes: V1PersistentVolume;
+		persistentvolumeclaims: V1PersistentVolumeClaim;
+		storageclasses: V1StorageClass;
+		volumeattachments: V1VolumeAttachment;
 		replicasets: V1ReplicaSet | V1Scale;
 		endpointslices: V1EndpointSlice;
 	};
 	list: {
 		events: CoreV1EventList;
 		deployments: V1DeploymentList;
+		statefulsets: V1StatefulSetList;
+		controllerrevisions: V1ControllerRevisionList;
 		namespaces: V1NamespaceList;
 		nodes: V1NodeList;
 		pods: V1PodList;
 		services: V1ServiceList;
+		configmaps: V1ConfigMapList;
+		secrets: V1SecretList;
+		persistentvolumes: V1PersistentVolumeList;
+		persistentvolumeclaims: V1PersistentVolumeClaimList;
+		storageclasses: V1StorageClassList;
+		volumeattachments: V1VolumeAttachmentList;
 		replicasets: V1ReplicaSetList;
 		endpointslices: V1EndpointSliceList;
 	};
 	patch: {
 		namespaces: V1Namespace;
 		deployments: V1Deployment | V1Scale;
+		statefulsets: V1StatefulSet | V1Scale;
+		controllerrevisions: V1ControllerRevision;
 		nodes: V1Node;
 		pods: V1Pod;
 		services: V1Service;
+		configmaps: V1ConfigMap;
+		secrets: V1Secret;
+		persistentvolumes: V1PersistentVolume;
+		persistentvolumeclaims: V1PersistentVolumeClaim;
+		storageclasses: V1StorageClass;
+		volumeattachments: V1VolumeAttachment;
 		replicasets: V1ReplicaSet | V1Scale;
 	};
 	update: {
 		events: CoreV1Event;
 		deployments: V1Deployment | V1Scale;
+		statefulsets: V1StatefulSet | V1Scale;
+		controllerrevisions: V1ControllerRevision;
 		namespaces: V1Namespace;
 		nodes: V1Node;
 		pods: V1Pod;
 		services: V1Service;
+		configmaps: V1ConfigMap;
+		secrets: V1Secret;
+		persistentvolumes: V1PersistentVolume;
+		persistentvolumeclaims: V1PersistentVolumeClaim;
+		storageclasses: V1StorageClass;
+		volumeattachments: V1VolumeAttachment;
 		replicasets: V1ReplicaSet | V1Scale;
 		endpointslices: V1EndpointSlice;
 	};
@@ -141,6 +219,7 @@ export class TestKubeClient implements KubeClient {
 	readonly appsv1: AppsV1Api;
 	readonly corev1: CoreV1Api;
 	readonly discoveryv1: DiscoveryV1Api;
+	readonly storagev1: StorageV1Api;
 	private readonly actionList: ClientAction[] = [];
 	private readonly reactors: {
 		verb: string;
@@ -159,6 +238,10 @@ export class TestKubeClient implements KubeClient {
 		);
 		this.discoveryv1 = new RecordingDiscoveryV1Api(
 			kubeConfig.makeApiClient(DiscoveryV1ApiImpl),
+			this.handle.bind(this),
+		);
+		this.storagev1 = new RecordingStorageV1Api(
+			kubeConfig.makeApiClient(StorageV1ApiImpl),
 			this.handle.bind(this),
 		);
 	}
@@ -323,6 +406,59 @@ async function createTestObject(
 		});
 		return;
 	}
+	if (apiVersion === "apps/v1" && kind === "StatefulSet") {
+		await client.appsv1.createNamespacedStatefulSet({
+			namespace: namespacedTestObjectNamespace(object),
+			body: deepClone(object as V1StatefulSet),
+		});
+		return;
+	}
+	if (apiVersion === "apps/v1" && kind === "ControllerRevision") {
+		await client.appsv1.createNamespacedControllerRevision({
+			namespace: namespacedTestObjectNamespace(object),
+			body: deepClone(object as V1ControllerRevision),
+		});
+		return;
+	}
+	if (apiVersion === "v1" && kind === "ConfigMap") {
+		await client.corev1.createNamespacedConfigMap({
+			namespace: namespacedTestObjectNamespace(object),
+			body: deepClone(object as V1ConfigMap),
+		});
+		return;
+	}
+	if (apiVersion === "v1" && kind === "Secret") {
+		await client.corev1.createNamespacedSecret({
+			namespace: namespacedTestObjectNamespace(object),
+			body: deepClone(object as V1Secret),
+		});
+		return;
+	}
+	if (apiVersion === "v1" && kind === "PersistentVolume") {
+		await client.corev1.createPersistentVolume({
+			body: deepClone(object as V1PersistentVolume),
+		});
+		return;
+	}
+	if (apiVersion === "v1" && kind === "PersistentVolumeClaim") {
+		await client.corev1.createNamespacedPersistentVolumeClaim({
+			namespace: namespacedTestObjectNamespace(object),
+			body: deepClone(object as V1PersistentVolumeClaim),
+		});
+		return;
+	}
+	if (apiVersion === "storage.k8s.io/v1" && kind === "StorageClass") {
+		await client.storagev1.createStorageClass({
+			body: deepClone(object as V1StorageClass),
+		});
+		return;
+	}
+	if (apiVersion === "storage.k8s.io/v1" && kind === "VolumeAttachment") {
+		await client.storagev1.createVolumeAttachment({
+			body: deepClone(object as V1VolumeAttachment),
+		});
+		return;
+	}
 	throw new Error(`unsupported test object ${apiVersion ?? ""}/${kind ?? ""}`);
 }
 
@@ -335,15 +471,23 @@ function testObjectApiVersion(object: TestKubeClientObject): string {
 
 function testObjectNamespace(object: TestKubeClientObject): string | undefined {
 	switch (object.kind) {
+		case "ConfigMap":
+		case "ControllerRevision":
 		case "Deployment":
 		case "EndpointSlice":
 		case "Event":
+		case "PersistentVolumeClaim":
 		case "Pod":
 		case "ReplicaSet":
+		case "Secret":
 		case "Service":
+		case "StatefulSet":
 			return object.metadata?.namespace ?? "default";
 		case "Namespace":
 		case "Node":
+		case "PersistentVolume":
+		case "StorageClass":
+		case "VolumeAttachment":
 			return undefined;
 		default:
 			throw new Error(`unsupported test object kind ${object.kind ?? ""}`);
@@ -560,6 +704,210 @@ class RecordingAppsV1Api implements AppsV1Api {
 			return await this.delegate.replaceNamespacedReplicaSetStatus(request);
 		});
 	};
+
+	createNamespacedStatefulSet: AppsV1Api["createNamespacedStatefulSet"] = async (request) =>
+		await this.handle(
+			"create",
+			"statefulsets",
+			undefined,
+			request,
+			async () => await this.delegate.createNamespacedStatefulSet(request),
+		);
+	deleteCollectionNamespacedStatefulSet: AppsV1Api["deleteCollectionNamespacedStatefulSet"] =
+		async (request) =>
+			await this.handle(
+				"delete",
+				"statefulsets",
+				undefined,
+				request,
+				async () => await this.delegate.deleteCollectionNamespacedStatefulSet(request),
+			);
+	deleteNamespacedStatefulSet: AppsV1Api["deleteNamespacedStatefulSet"] = async (request) =>
+		await this.handle(
+			"delete",
+			"statefulsets",
+			undefined,
+			request,
+			async () => await this.delegate.deleteNamespacedStatefulSet(request),
+		);
+	listStatefulSetForAllNamespaces: AppsV1Api["listStatefulSetForAllNamespaces"] = async (request) =>
+		await this.handle(
+			"list",
+			"statefulsets",
+			undefined,
+			request,
+			async () => await this.delegate.listStatefulSetForAllNamespaces(request),
+		);
+	listNamespacedStatefulSet: AppsV1Api["listNamespacedStatefulSet"] = async (request) =>
+		await this.handle(
+			"list",
+			"statefulsets",
+			undefined,
+			request,
+			async () => await this.delegate.listNamespacedStatefulSet(request),
+		);
+	patchNamespacedStatefulSet: AppsV1Api["patchNamespacedStatefulSet"] = async (request, options) =>
+		await this.handle(
+			"patch",
+			"statefulsets",
+			undefined,
+			request,
+			async () => await this.delegate.patchNamespacedStatefulSet(request, options),
+		);
+	patchNamespacedStatefulSetScale: AppsV1Api["patchNamespacedStatefulSetScale"] = async (
+		request,
+		options,
+	) =>
+		await this.handle(
+			"patch",
+			"statefulsets",
+			"scale",
+			request,
+			async () => await this.delegate.patchNamespacedStatefulSetScale(request, options),
+		);
+	patchNamespacedStatefulSetStatus: AppsV1Api["patchNamespacedStatefulSetStatus"] = async (
+		request,
+		options,
+	) =>
+		await this.handle(
+			"patch",
+			"statefulsets",
+			"status",
+			request,
+			async () => await this.delegate.patchNamespacedStatefulSetStatus(request, options),
+		);
+	readNamespacedStatefulSet: AppsV1Api["readNamespacedStatefulSet"] = async (request) =>
+		await this.handle(
+			"get",
+			"statefulsets",
+			undefined,
+			request,
+			async () => await this.delegate.readNamespacedStatefulSet(request),
+		);
+	readNamespacedStatefulSetScale: AppsV1Api["readNamespacedStatefulSetScale"] = async (request) =>
+		await this.handle(
+			"get",
+			"statefulsets",
+			"scale",
+			request,
+			async () => await this.delegate.readNamespacedStatefulSetScale(request),
+		);
+	readNamespacedStatefulSetStatus: AppsV1Api["readNamespacedStatefulSetStatus"] = async (request) =>
+		await this.handle(
+			"get",
+			"statefulsets",
+			"status",
+			request,
+			async () => await this.delegate.readNamespacedStatefulSetStatus(request),
+		);
+	replaceNamespacedStatefulSet: AppsV1Api["replaceNamespacedStatefulSet"] = async (request) =>
+		await this.handle(
+			"update",
+			"statefulsets",
+			undefined,
+			request,
+			async () => await this.delegate.replaceNamespacedStatefulSet(request),
+		);
+	replaceNamespacedStatefulSetScale: AppsV1Api["replaceNamespacedStatefulSetScale"] = async (
+		request,
+	) =>
+		await this.handle(
+			"update",
+			"statefulsets",
+			"scale",
+			request,
+			async () => await this.delegate.replaceNamespacedStatefulSetScale(request),
+		);
+	replaceNamespacedStatefulSetStatus: AppsV1Api["replaceNamespacedStatefulSetStatus"] = async (
+		request,
+	) =>
+		await this.handle(
+			"update",
+			"statefulsets",
+			"status",
+			request,
+			async () => await this.delegate.replaceNamespacedStatefulSetStatus(request),
+		);
+
+	createNamespacedControllerRevision: AppsV1Api["createNamespacedControllerRevision"] = async (
+		request,
+	) =>
+		await this.handle(
+			"create",
+			"controllerrevisions",
+			undefined,
+			request,
+			async () => await this.delegate.createNamespacedControllerRevision(request),
+		);
+	deleteCollectionNamespacedControllerRevision: AppsV1Api["deleteCollectionNamespacedControllerRevision"] =
+		async (request) =>
+			await this.handle(
+				"delete",
+				"controllerrevisions",
+				undefined,
+				request,
+				async () => await this.delegate.deleteCollectionNamespacedControllerRevision(request),
+			);
+	deleteNamespacedControllerRevision: AppsV1Api["deleteNamespacedControllerRevision"] = async (
+		request,
+	) =>
+		await this.handle(
+			"delete",
+			"controllerrevisions",
+			undefined,
+			request,
+			async () => await this.delegate.deleteNamespacedControllerRevision(request),
+		);
+	listControllerRevisionForAllNamespaces: AppsV1Api["listControllerRevisionForAllNamespaces"] =
+		async (request) =>
+			await this.handle(
+				"list",
+				"controllerrevisions",
+				undefined,
+				request,
+				async () => await this.delegate.listControllerRevisionForAllNamespaces(request),
+			);
+	listNamespacedControllerRevision: AppsV1Api["listNamespacedControllerRevision"] = async (
+		request,
+	) =>
+		await this.handle(
+			"list",
+			"controllerrevisions",
+			undefined,
+			request,
+			async () => await this.delegate.listNamespacedControllerRevision(request),
+		);
+	patchNamespacedControllerRevision: AppsV1Api["patchNamespacedControllerRevision"] = async (
+		request,
+		options,
+	) =>
+		await this.handle(
+			"patch",
+			"controllerrevisions",
+			undefined,
+			request,
+			async () => await this.delegate.patchNamespacedControllerRevision(request, options),
+		);
+	readNamespacedControllerRevision: AppsV1Api["readNamespacedControllerRevision"] = async (
+		request,
+	) =>
+		await this.handle(
+			"get",
+			"controllerrevisions",
+			undefined,
+			request,
+			async () => await this.delegate.readNamespacedControllerRevision(request),
+		);
+	replaceNamespacedControllerRevision: AppsV1Api["replaceNamespacedControllerRevision"] = async (
+		request,
+	) =>
+		await this.handle(
+			"update",
+			"controllerrevisions",
+			undefined,
+			request,
+			async () => await this.delegate.replaceNamespacedControllerRevision(request),
+		);
 }
 
 class RecordingCoreV1Api implements CoreV1Api {
@@ -777,6 +1125,331 @@ class RecordingCoreV1Api implements CoreV1Api {
 			return await this.delegate.replaceNode(request);
 		});
 	};
+
+	createNamespacedConfigMap: CoreV1Api["createNamespacedConfigMap"] = async (request) =>
+		await this.handle(
+			"create",
+			"configmaps",
+			undefined,
+			request,
+			async () => await this.delegate.createNamespacedConfigMap(request),
+		);
+	deleteCollectionNamespacedConfigMap: CoreV1Api["deleteCollectionNamespacedConfigMap"] = async (
+		request,
+	) =>
+		await this.handle(
+			"delete",
+			"configmaps",
+			undefined,
+			request,
+			async () => await this.delegate.deleteCollectionNamespacedConfigMap(request),
+		);
+	deleteNamespacedConfigMap: CoreV1Api["deleteNamespacedConfigMap"] = async (request) =>
+		await this.handle(
+			"delete",
+			"configmaps",
+			undefined,
+			request,
+			async () => await this.delegate.deleteNamespacedConfigMap(request),
+		);
+	listConfigMapForAllNamespaces: CoreV1Api["listConfigMapForAllNamespaces"] = async (request) =>
+		await this.handle(
+			"list",
+			"configmaps",
+			undefined,
+			request,
+			async () => await this.delegate.listConfigMapForAllNamespaces(request),
+		);
+	listNamespacedConfigMap: CoreV1Api["listNamespacedConfigMap"] = async (request) =>
+		await this.handle(
+			"list",
+			"configmaps",
+			undefined,
+			request,
+			async () => await this.delegate.listNamespacedConfigMap(request),
+		);
+	patchNamespacedConfigMap: CoreV1Api["patchNamespacedConfigMap"] = async (request, options) =>
+		await this.handle(
+			"patch",
+			"configmaps",
+			undefined,
+			request,
+			async () => await this.delegate.patchNamespacedConfigMap(request, options),
+		);
+	readNamespacedConfigMap: CoreV1Api["readNamespacedConfigMap"] = async (request) =>
+		await this.handle(
+			"get",
+			"configmaps",
+			undefined,
+			request,
+			async () => await this.delegate.readNamespacedConfigMap(request),
+		);
+	replaceNamespacedConfigMap: CoreV1Api["replaceNamespacedConfigMap"] = async (request) =>
+		await this.handle(
+			"update",
+			"configmaps",
+			undefined,
+			request,
+			async () => await this.delegate.replaceNamespacedConfigMap(request),
+		);
+
+	createNamespacedSecret: CoreV1Api["createNamespacedSecret"] = async (request) =>
+		await this.handle(
+			"create",
+			"secrets",
+			undefined,
+			request,
+			async () => await this.delegate.createNamespacedSecret(request),
+		);
+	deleteCollectionNamespacedSecret: CoreV1Api["deleteCollectionNamespacedSecret"] = async (
+		request,
+	) =>
+		await this.handle(
+			"delete",
+			"secrets",
+			undefined,
+			request,
+			async () => await this.delegate.deleteCollectionNamespacedSecret(request),
+		);
+	deleteNamespacedSecret: CoreV1Api["deleteNamespacedSecret"] = async (request) =>
+		await this.handle(
+			"delete",
+			"secrets",
+			undefined,
+			request,
+			async () => await this.delegate.deleteNamespacedSecret(request),
+		);
+	listNamespacedSecret: CoreV1Api["listNamespacedSecret"] = async (request) =>
+		await this.handle(
+			"list",
+			"secrets",
+			undefined,
+			request,
+			async () => await this.delegate.listNamespacedSecret(request),
+		);
+	listSecretForAllNamespaces: CoreV1Api["listSecretForAllNamespaces"] = async (request) =>
+		await this.handle(
+			"list",
+			"secrets",
+			undefined,
+			request,
+			async () => await this.delegate.listSecretForAllNamespaces(request),
+		);
+	patchNamespacedSecret: CoreV1Api["patchNamespacedSecret"] = async (request, options) =>
+		await this.handle(
+			"patch",
+			"secrets",
+			undefined,
+			request,
+			async () => await this.delegate.patchNamespacedSecret(request, options),
+		);
+	readNamespacedSecret: CoreV1Api["readNamespacedSecret"] = async (request) =>
+		await this.handle(
+			"get",
+			"secrets",
+			undefined,
+			request,
+			async () => await this.delegate.readNamespacedSecret(request),
+		);
+	replaceNamespacedSecret: CoreV1Api["replaceNamespacedSecret"] = async (request) =>
+		await this.handle(
+			"update",
+			"secrets",
+			undefined,
+			request,
+			async () => await this.delegate.replaceNamespacedSecret(request),
+		);
+
+	createPersistentVolume: CoreV1Api["createPersistentVolume"] = async (request) =>
+		await this.handle(
+			"create",
+			"persistentvolumes",
+			undefined,
+			request,
+			async () => await this.delegate.createPersistentVolume(request),
+		);
+	deleteCollectionPersistentVolume: CoreV1Api["deleteCollectionPersistentVolume"] = async (
+		request,
+	) =>
+		await this.handle(
+			"delete",
+			"persistentvolumes",
+			undefined,
+			request,
+			async () => await this.delegate.deleteCollectionPersistentVolume(request),
+		);
+	deletePersistentVolume: CoreV1Api["deletePersistentVolume"] = async (request) =>
+		await this.handle(
+			"delete",
+			"persistentvolumes",
+			undefined,
+			request,
+			async () => await this.delegate.deletePersistentVolume(request),
+		);
+	listPersistentVolume: CoreV1Api["listPersistentVolume"] = async (request) =>
+		await this.handle(
+			"list",
+			"persistentvolumes",
+			undefined,
+			request,
+			async () => await this.delegate.listPersistentVolume(request),
+		);
+	patchPersistentVolume: CoreV1Api["patchPersistentVolume"] = async (request, options) =>
+		await this.handle(
+			"patch",
+			"persistentvolumes",
+			undefined,
+			request,
+			async () => await this.delegate.patchPersistentVolume(request, options),
+		);
+	patchPersistentVolumeStatus: CoreV1Api["patchPersistentVolumeStatus"] = async (
+		request,
+		options,
+	) =>
+		await this.handle(
+			"patch",
+			"persistentvolumes",
+			"status",
+			request,
+			async () => await this.delegate.patchPersistentVolumeStatus(request, options),
+		);
+	readPersistentVolume: CoreV1Api["readPersistentVolume"] = async (request) =>
+		await this.handle(
+			"get",
+			"persistentvolumes",
+			undefined,
+			request,
+			async () => await this.delegate.readPersistentVolume(request),
+		);
+	readPersistentVolumeStatus: CoreV1Api["readPersistentVolumeStatus"] = async (request) =>
+		await this.handle(
+			"get",
+			"persistentvolumes",
+			"status",
+			request,
+			async () => await this.delegate.readPersistentVolumeStatus(request),
+		);
+	replacePersistentVolume: CoreV1Api["replacePersistentVolume"] = async (request) =>
+		await this.handle(
+			"update",
+			"persistentvolumes",
+			undefined,
+			request,
+			async () => await this.delegate.replacePersistentVolume(request),
+		);
+	replacePersistentVolumeStatus: CoreV1Api["replacePersistentVolumeStatus"] = async (request) =>
+		await this.handle(
+			"update",
+			"persistentvolumes",
+			"status",
+			request,
+			async () => await this.delegate.replacePersistentVolumeStatus(request),
+		);
+
+	createNamespacedPersistentVolumeClaim: CoreV1Api["createNamespacedPersistentVolumeClaim"] =
+		async (request) =>
+			await this.handle(
+				"create",
+				"persistentvolumeclaims",
+				undefined,
+				request,
+				async () => await this.delegate.createNamespacedPersistentVolumeClaim(request),
+			);
+	deleteCollectionNamespacedPersistentVolumeClaim: CoreV1Api["deleteCollectionNamespacedPersistentVolumeClaim"] =
+		async (request) =>
+			await this.handle(
+				"delete",
+				"persistentvolumeclaims",
+				undefined,
+				request,
+				async () => await this.delegate.deleteCollectionNamespacedPersistentVolumeClaim(request),
+			);
+	deleteNamespacedPersistentVolumeClaim: CoreV1Api["deleteNamespacedPersistentVolumeClaim"] =
+		async (request) =>
+			await this.handle(
+				"delete",
+				"persistentvolumeclaims",
+				undefined,
+				request,
+				async () => await this.delegate.deleteNamespacedPersistentVolumeClaim(request),
+			);
+	listNamespacedPersistentVolumeClaim: CoreV1Api["listNamespacedPersistentVolumeClaim"] = async (
+		request,
+	) =>
+		await this.handle(
+			"list",
+			"persistentvolumeclaims",
+			undefined,
+			request,
+			async () => await this.delegate.listNamespacedPersistentVolumeClaim(request),
+		);
+	listPersistentVolumeClaimForAllNamespaces: CoreV1Api["listPersistentVolumeClaimForAllNamespaces"] =
+		async (request) =>
+			await this.handle(
+				"list",
+				"persistentvolumeclaims",
+				undefined,
+				request,
+				async () => await this.delegate.listPersistentVolumeClaimForAllNamespaces(request),
+			);
+	patchNamespacedPersistentVolumeClaim: CoreV1Api["patchNamespacedPersistentVolumeClaim"] = async (
+		request,
+		options,
+	) =>
+		await this.handle(
+			"patch",
+			"persistentvolumeclaims",
+			undefined,
+			request,
+			async () => await this.delegate.patchNamespacedPersistentVolumeClaim(request, options),
+		);
+	patchNamespacedPersistentVolumeClaimStatus: CoreV1Api["patchNamespacedPersistentVolumeClaimStatus"] =
+		async (request, options) =>
+			await this.handle(
+				"patch",
+				"persistentvolumeclaims",
+				"status",
+				request,
+				async () =>
+					await this.delegate.patchNamespacedPersistentVolumeClaimStatus(request, options),
+			);
+	readNamespacedPersistentVolumeClaim: CoreV1Api["readNamespacedPersistentVolumeClaim"] = async (
+		request,
+	) =>
+		await this.handle(
+			"get",
+			"persistentvolumeclaims",
+			undefined,
+			request,
+			async () => await this.delegate.readNamespacedPersistentVolumeClaim(request),
+		);
+	readNamespacedPersistentVolumeClaimStatus: CoreV1Api["readNamespacedPersistentVolumeClaimStatus"] =
+		async (request) =>
+			await this.handle(
+				"get",
+				"persistentvolumeclaims",
+				"status",
+				request,
+				async () => await this.delegate.readNamespacedPersistentVolumeClaimStatus(request),
+			);
+	replaceNamespacedPersistentVolumeClaim: CoreV1Api["replaceNamespacedPersistentVolumeClaim"] =
+		async (request) =>
+			await this.handle(
+				"update",
+				"persistentvolumeclaims",
+				undefined,
+				request,
+				async () => await this.delegate.replaceNamespacedPersistentVolumeClaim(request),
+			);
+	replaceNamespacedPersistentVolumeClaimStatus: CoreV1Api["replaceNamespacedPersistentVolumeClaimStatus"] =
+		async (request) =>
+			await this.handle(
+				"update",
+				"persistentvolumeclaims",
+				"status",
+				request,
+				async () => await this.delegate.replaceNamespacedPersistentVolumeClaimStatus(request),
+			);
 }
 
 class RecordingDiscoveryV1Api implements DiscoveryV1Api {
@@ -828,4 +1501,154 @@ class RecordingDiscoveryV1Api implements DiscoveryV1Api {
 			return await this.delegate.replaceNamespacedEndpointSlice(request);
 		});
 	};
+}
+
+class RecordingStorageV1Api implements StorageV1Api {
+	constructor(
+		private readonly delegate: StorageV1Api,
+		private readonly handle: ClientActionHandler,
+	) {}
+
+	createStorageClass: StorageV1Api["createStorageClass"] = async (request) =>
+		await this.handle(
+			"create",
+			"storageclasses",
+			undefined,
+			request,
+			async () => await this.delegate.createStorageClass(request),
+		);
+	deleteCollectionStorageClass: StorageV1Api["deleteCollectionStorageClass"] = async (request) =>
+		await this.handle(
+			"delete",
+			"storageclasses",
+			undefined,
+			request,
+			async () => await this.delegate.deleteCollectionStorageClass(request),
+		);
+	deleteStorageClass: StorageV1Api["deleteStorageClass"] = async (request) =>
+		await this.handle(
+			"delete",
+			"storageclasses",
+			undefined,
+			request,
+			async () => await this.delegate.deleteStorageClass(request),
+		);
+	listStorageClass: StorageV1Api["listStorageClass"] = async (request) =>
+		await this.handle(
+			"list",
+			"storageclasses",
+			undefined,
+			request,
+			async () => await this.delegate.listStorageClass(request),
+		);
+	patchStorageClass: StorageV1Api["patchStorageClass"] = async (request, options) =>
+		await this.handle(
+			"patch",
+			"storageclasses",
+			undefined,
+			request,
+			async () => await this.delegate.patchStorageClass(request, options),
+		);
+	readStorageClass: StorageV1Api["readStorageClass"] = async (request) =>
+		await this.handle(
+			"get",
+			"storageclasses",
+			undefined,
+			request,
+			async () => await this.delegate.readStorageClass(request),
+		);
+	replaceStorageClass: StorageV1Api["replaceStorageClass"] = async (request) =>
+		await this.handle(
+			"update",
+			"storageclasses",
+			undefined,
+			request,
+			async () => await this.delegate.replaceStorageClass(request),
+		);
+
+	createVolumeAttachment: StorageV1Api["createVolumeAttachment"] = async (request) =>
+		await this.handle(
+			"create",
+			"volumeattachments",
+			undefined,
+			request,
+			async () => await this.delegate.createVolumeAttachment(request),
+		);
+	deleteCollectionVolumeAttachment: StorageV1Api["deleteCollectionVolumeAttachment"] = async (
+		request,
+	) =>
+		await this.handle(
+			"delete",
+			"volumeattachments",
+			undefined,
+			request,
+			async () => await this.delegate.deleteCollectionVolumeAttachment(request),
+		);
+	deleteVolumeAttachment: StorageV1Api["deleteVolumeAttachment"] = async (request) =>
+		await this.handle(
+			"delete",
+			"volumeattachments",
+			undefined,
+			request,
+			async () => await this.delegate.deleteVolumeAttachment(request),
+		);
+	listVolumeAttachment: StorageV1Api["listVolumeAttachment"] = async (request) =>
+		await this.handle(
+			"list",
+			"volumeattachments",
+			undefined,
+			request,
+			async () => await this.delegate.listVolumeAttachment(request),
+		);
+	patchVolumeAttachment: StorageV1Api["patchVolumeAttachment"] = async (request, options) =>
+		await this.handle(
+			"patch",
+			"volumeattachments",
+			undefined,
+			request,
+			async () => await this.delegate.patchVolumeAttachment(request, options),
+		);
+	patchVolumeAttachmentStatus: StorageV1Api["patchVolumeAttachmentStatus"] = async (
+		request,
+		options,
+	) =>
+		await this.handle(
+			"patch",
+			"volumeattachments",
+			"status",
+			request,
+			async () => await this.delegate.patchVolumeAttachmentStatus(request, options),
+		);
+	readVolumeAttachment: StorageV1Api["readVolumeAttachment"] = async (request) =>
+		await this.handle(
+			"get",
+			"volumeattachments",
+			undefined,
+			request,
+			async () => await this.delegate.readVolumeAttachment(request),
+		);
+	readVolumeAttachmentStatus: StorageV1Api["readVolumeAttachmentStatus"] = async (request) =>
+		await this.handle(
+			"get",
+			"volumeattachments",
+			"status",
+			request,
+			async () => await this.delegate.readVolumeAttachmentStatus(request),
+		);
+	replaceVolumeAttachment: StorageV1Api["replaceVolumeAttachment"] = async (request) =>
+		await this.handle(
+			"update",
+			"volumeattachments",
+			undefined,
+			request,
+			async () => await this.delegate.replaceVolumeAttachment(request),
+		);
+	replaceVolumeAttachmentStatus: StorageV1Api["replaceVolumeAttachmentStatus"] = async (request) =>
+		await this.handle(
+			"update",
+			"volumeattachments",
+			"status",
+			request,
+			async () => await this.delegate.replaceVolumeAttachmentStatus(request),
+		);
 }

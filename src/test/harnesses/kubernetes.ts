@@ -1,6 +1,11 @@
 import { browser, currentTestEnvironment, node } from "../describe.js";
 import type { SuiteOptions } from "../describe.js";
-import type { AppsV1Api, CoreV1Api, DiscoveryV1Api } from "../../client/gen/apis/types/index.js";
+import type {
+	AppsV1Api,
+	CoreV1Api,
+	DiscoveryV1Api,
+	StorageV1Api,
+} from "../../client/gen/apis/types/index.js";
 import type { K8s, KubeConfig } from "../../client/types.js";
 import type * as context from "../../go/context.js";
 import type { KubernetesHelpers } from "./helpers.js";
@@ -12,6 +17,7 @@ export interface KubernetesTestContext {
 	apps: AppsV1Api;
 	core: CoreV1Api;
 	discovery: DiscoveryV1Api;
+	storage: StorageV1Api;
 	helpers: KubernetesHelpers;
 	target: KubernetesTestTarget;
 }

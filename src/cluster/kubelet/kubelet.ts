@@ -2,6 +2,7 @@
  * SPDX-License-Identifier: Apache-2.0
  * Derived from Kubernetes, translated and modified for Webernetes.
  */
+import { Buffer } from "buffer";
 import type {
 	V1Container,
 	V1ContainerStatus,
@@ -10,6 +11,7 @@ import type {
 	V1PodStatus,
 	V1Service,
 } from "../../client/index.js";
+import { isNotFoundError } from "../../client/errors.js";
 import { PatchStrategy, setHeaderOptions } from "../../client/index.js";
 import { Channel, select, type ReadOnlyChannel } from "../../go/channel.js";
 import * as context from "../../go/context.js";
@@ -21,7 +23,14 @@ import { getClock } from "../../clock-context.js";
 import { deepEqual } from "../../deep-equal.js";
 import type { Backoff } from "../../client-go/util/flowcontrol/backoff.js";
 import { newBackOff } from "../../client-go/util/flowcontrol/backoff.js";
-import type { DnsConfig, ImageManagerService, RuntimeService } from "../cri/index.js";
+import {
+	VirtualFileSystem,
+	type DnsConfig,
+	type ImageManagerService,
+	type RuntimeService,
+	type VfsDir,
+} from "../cri/index.js";
+import { KubeletVolumeManager } from "./volume-manager.js";
 import {
 	allContainersCouldRestart,
 	containerShouldRestart,
@@ -196,6 +205,9 @@ export interface KubeletDependencies {
 	network: ClusterNetwork;
 	node: V1Node;
 	hostDNSConfig?: DnsConfig;
+	hostFs?: VirtualFileSystem;
+	pvVolumes?: Map<string, VfsDir>;
+	enforceVolumeAttachments?: boolean;
 }
 
 interface KubeletOptions {
@@ -234,6 +246,9 @@ interface KubeletOptions {
 	crashLoopBackOff: Backoff;
 	nodeIPs: string[];
 	nodeStatusMaxImages: number;
+	hostFs?: VirtualFileSystem;
+	pvVolumes?: Map<string, VfsDir>;
+	enforceVolumeAttachments?: boolean;
 }
 
 const masterServices = new Set(["kubernetes"]);
@@ -410,6 +425,9 @@ export function newMainKubelet(
 		crashLoopBackOff,
 		nodeIPs: normalizedNodeIPs,
 		nodeStatusMaxImages: kubeCfg.nodeStatusMaxImages,
+		hostFs: kubeDeps.hostFs,
+		pvVolumes: kubeDeps.pvVolumes,
+		enforceVolumeAttachments: kubeDeps.enforceVolumeAttachments,
 	});
 	kubelet.statusManager = new StatusManagerImpl({
 		ctx: kubeletCtx,
@@ -629,6 +647,7 @@ export class Kubelet implements RuntimeHelper, PodDeletionSafetyProvider {
 	nodeStatusMaxImages: number;
 	// Models kubernetes/pkg/kubelet/kubelet.go Kubelet.setNodeStatusFuncs.
 	setNodeStatusFuncs: nodestatus.Setter[] = [];
+	readonly volumeManager: KubeletVolumeManager;
 	private readonly ctx: context.Context;
 	private readonly cancelContext: context.CancelFunc;
 	private syncLoopPromise: Promise<void> | undefined;
@@ -690,6 +709,14 @@ export class Kubelet implements RuntimeHelper, PodDeletionSafetyProvider {
 		if (options.podWorkers) {
 			this.podWorkers = options.podWorkers;
 		}
+		this.volumeManager = new KubeletVolumeManager({
+			nodeName: this.nodeName,
+			hostFs: options.hostFs ?? new VirtualFileSystem(),
+			pvVolumes: options.pvVolumes ?? new Map(),
+			kubeClient: this.kubeClient,
+			recorder: this.recorder,
+			enforceVolumeAttachments: options.enforceVolumeAttachments,
+		});
 		this.setNodeStatusFuncs = this.defaultNodeStatusFuncs();
 	}
 
@@ -901,9 +928,10 @@ export class Kubelet implements RuntimeHelper, PodDeletionSafetyProvider {
 		// Kubernetes creates pod data directories here. The simulator does not use
 		// kubelet-managed host pod directories.
 
-		// Kubernetes waits for volumes to attach and mount here, and calls
-		// rejectPod when volume attachment limits are exceeded. Volumes and CSI
-		// are intentionally outside current simulator scope.
+		const volumeErr = await this.volumeManager.preparePodVolumes(ctx, pod);
+		if (volumeErr) {
+			return [false, undefined, volumeErr];
+		}
 
 		const pullSecrets: unknown[] = [];
 		// Kubernetes resolves image pull secrets here. Private registry
@@ -1139,6 +1167,7 @@ export class Kubelet implements RuntimeHelper, PodDeletionSafetyProvider {
 		const apiPodStatus = await this.generateAPIPodStatus(ctx, pod, podStatus, true);
 		await this.statusManager.setPodStatus(pod, apiPodStatus);
 
+		this.volumeManager.cleanupPodVolumes(pod.metadata?.uid ?? "");
 		await this.statusManager.terminatePod(pod);
 		return undefined;
 	}
@@ -1599,9 +1628,9 @@ export class Kubelet implements RuntimeHelper, PodDeletionSafetyProvider {
 		// Remove orphaned pod statuses not in the total list of known config pods
 		this.statusManager.removeOrphanedStatuses(allPodsByUid);
 
-		// Kubernetes removes allocation manager state, user namespaces, pod dirs,
-		// volumes, and cgroups here. Those subsystems are outside the simulator's
-		// current scope.
+		await this.volumeManager.refreshActiveConfigVolumes(ctx);
+		const runningRuntimeUids = new Set(runningRuntimePods.map((p) => p.id));
+		this.volumeManager.cleanupOrphanedPodVolumes(possiblyRunningPods, runningRuntimeUids);
 
 		for (const podFullname of orphanedMirrorPodFullnames) {
 			if (await this.podWorkers.isPodForMirrorPodTerminatingByFullName(podFullname)) {
@@ -1861,9 +1890,14 @@ export class Kubelet implements RuntimeHelper, PodDeletionSafetyProvider {
 		if (envErr) {
 			return [undefined, undefined, envErr];
 		}
+		const [mounts, mountsErr] = this.volumeManager.buildContainerMounts(pod, container, envs);
+		if (mountsErr) {
+			return [undefined, undefined, mountsErr];
+		}
 		return [
 			{
 				envs,
+				mounts,
 				podContainerDir:
 					container.terminationMessagePath !== undefined
 						? this.getPodContainerDir(pod.metadata?.uid ?? "", container.name)
@@ -1940,13 +1974,91 @@ export class Kubelet implements RuntimeHelper, PodDeletionSafetyProvider {
 			return [result, serviceEnvErr];
 		}
 
-		// Upstream maps ConfigMap and Secret env references here but we don't
-		// support that yet.
-
+		const namespace = pod.metadata?.namespace ?? "default";
 		const tmpEnv = new Map<string, string>();
+		const configMaps = new Map<string, Record<string, string>>();
+		const secrets = new Map<string, Record<string, string>>();
+
+		const loadConfigMap = async (
+			name: string,
+			optional: boolean,
+		): Promise<[Record<string, string> | undefined, Error | undefined]> => {
+			if (configMaps.has(name)) {
+				return [configMaps.get(name), undefined];
+			}
+			try {
+				const cm = await this.kubeClient.corev1.readNamespacedConfigMap({ name, namespace });
+				const data = cm.data ?? {};
+				configMaps.set(name, data);
+				return [data, undefined];
+			} catch (error) {
+				if (isNotFoundError(error) && optional) {
+					return [undefined, undefined];
+				}
+				return [
+					undefined,
+					error instanceof Error ? error : new Error(`configmap "${name}" not found`),
+				];
+			}
+		};
+
+		const loadSecret = async (
+			name: string,
+			optional: boolean,
+		): Promise<[Record<string, string> | undefined, Error | undefined]> => {
+			if (secrets.has(name)) {
+				return [secrets.get(name), undefined];
+			}
+			try {
+				const sec = await this.kubeClient.corev1.readNamespacedSecret({ name, namespace });
+				const decoded: Record<string, string> = {};
+				for (const [k, b64] of Object.entries(sec.data ?? {})) {
+					decoded[k] = Buffer.from(b64, "base64").toString("utf8");
+				}
+				secrets.set(name, decoded);
+				return [decoded, undefined];
+			} catch (error) {
+				if (isNotFoundError(error) && optional) {
+					return [undefined, undefined];
+				}
+				return [
+					undefined,
+					error instanceof Error ? error : new Error(`secret "${name}" not found`),
+				];
+			}
+		};
+
+		for (const envFrom of container.envFrom ?? []) {
+			const prefix = envFrom.prefix ?? "";
+			if (envFrom.configMapRef?.name) {
+				const [data, err] = await loadConfigMap(
+					envFrom.configMapRef.name,
+					Boolean(envFrom.configMapRef.optional),
+				);
+				if (err) {
+					return [result, err];
+				}
+				for (const [k, v] of Object.entries(data ?? {})) {
+					tmpEnv.set(`${prefix}${k}`, v);
+				}
+			} else if (envFrom.secretRef?.name) {
+				const [data, err] = await loadSecret(
+					envFrom.secretRef.name,
+					Boolean(envFrom.secretRef.optional),
+				);
+				if (err) {
+					return [result, err];
+				}
+				for (const [k, v] of Object.entries(data ?? {})) {
+					tmpEnv.set(`${prefix}${k}`, v);
+				}
+			}
+		}
+
 		const mappingFunc = expansion.mappingFuncFor(tmpEnv, serviceEnv);
 		for (const envVar of container.env ?? []) {
 			let runtimeVal = envVar.value ?? "";
+			let skipVar = false;
 			if (runtimeVal.length > 0) {
 				runtimeVal = expansion.expand(runtimeVal, mappingFunc);
 			} else if (envVar.valueFrom?.fieldRef) {
@@ -1961,8 +2073,48 @@ export class Kubelet implements RuntimeHelper, PodDeletionSafetyProvider {
 					return [result, fieldErr];
 				}
 				runtimeVal = fieldValue;
+			} else if (envVar.valueFrom?.configMapKeyRef) {
+				const sel = envVar.valueFrom.configMapKeyRef;
+				const optional = Boolean(sel.optional);
+				const [data, err] = await loadConfigMap(sel.name ?? "", optional);
+				if (err) {
+					return [result, err];
+				}
+				if (!data || !(sel.key in data)) {
+					if (optional) {
+						skipVar = true;
+					} else {
+						return [
+							result,
+							new Error(`couldn't find key ${sel.key} in ConfigMap ${namespace}/${sel.name ?? ""}`),
+						];
+					}
+				} else {
+					runtimeVal = data[sel.key] ?? "";
+				}
+			} else if (envVar.valueFrom?.secretKeyRef) {
+				const sel = envVar.valueFrom.secretKeyRef;
+				const optional = Boolean(sel.optional);
+				const [data, err] = await loadSecret(sel.name ?? "", optional);
+				if (err) {
+					return [result, err];
+				}
+				if (!data || !(sel.key in data)) {
+					if (optional) {
+						skipVar = true;
+					} else {
+						return [
+							result,
+							new Error(`couldn't find key ${sel.key} in Secret ${namespace}/${sel.name ?? ""}`),
+						];
+					}
+				} else {
+					runtimeVal = data[sel.key] ?? "";
+				}
 			}
-			tmpEnv.set(envVar.name, runtimeVal);
+			if (!skipVar) {
+				tmpEnv.set(envVar.name, runtimeVal);
+			}
 		}
 
 		for (const [name, value] of tmpEnv) {

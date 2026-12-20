@@ -103,6 +103,40 @@ export class NamespaceController extends BaseImage {
 					await ctx.api.discoveryv1.deleteNamespacedEndpointSlice({ name, namespace }),
 			},
 			{
+				list: async (namespace) =>
+					(await ctx.api.appsv1.listNamespacedStatefulSet({ namespace })).items,
+				delete: async (name, namespace) =>
+					await ctx.api.appsv1.deleteNamespacedStatefulSet({
+						name,
+						namespace,
+						propagationPolicy: "Background",
+						body: { propagationPolicy: "Background" },
+					}),
+			},
+			{
+				list: async (namespace) =>
+					(await ctx.api.appsv1.listNamespacedControllerRevision({ namespace })).items,
+				delete: async (name, namespace) =>
+					await ctx.api.appsv1.deleteNamespacedControllerRevision({ name, namespace }),
+			},
+			{
+				list: async (namespace) =>
+					(await ctx.api.corev1.listNamespacedPersistentVolumeClaim({ namespace })).items,
+				delete: async (name, namespace) =>
+					await ctx.api.corev1.deleteNamespacedPersistentVolumeClaim({ name, namespace }),
+			},
+			{
+				list: async (namespace) =>
+					(await ctx.api.corev1.listNamespacedConfigMap({ namespace })).items,
+				delete: async (name, namespace) =>
+					await ctx.api.corev1.deleteNamespacedConfigMap({ name, namespace }),
+			},
+			{
+				list: async (namespace) => (await ctx.api.corev1.listNamespacedSecret({ namespace })).items,
+				delete: async (name, namespace) =>
+					await ctx.api.corev1.deleteNamespacedSecret({ name, namespace }),
+			},
+			{
 				list: async (namespace) => (await ctx.api.corev1.listNamespacedEvent({ namespace })).items,
 				delete: async (name, namespace) =>
 					await ctx.api.corev1.deleteNamespacedEvent({ name, namespace }),

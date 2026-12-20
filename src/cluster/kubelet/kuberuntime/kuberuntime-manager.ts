@@ -1612,6 +1612,17 @@ export class KubeGenericRuntimeManager implements Runtime, CommandRunner {
 				labels: newContainerLabels(container, pod),
 				annotations: newContainerAnnotations(ctx, container, pod, restartCount, opts),
 				env: Object.fromEntries((opts.envs ?? []).map((env) => [env.name, env.value])),
+				...(opts.mounts && opts.mounts.length > 0
+					? {
+							mounts: opts.mounts.map((m) => ({
+								containerPath: m.containerPath,
+								hostPath: m.hostPath,
+								readonly: m.readOnly,
+								recursiveReadOnly: m.recursiveReadOnly,
+								selinuxRelabel: m.selinuxRelabel,
+							})),
+						}
+					: {}),
 				ports: (container.ports ?? []).map((port) => ({
 					name: port.name,
 					containerPort: port.containerPort,

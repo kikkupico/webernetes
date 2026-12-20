@@ -18,13 +18,26 @@ type AppsApplyResource<T, TKind extends string> = Omit<T, "apiVersion" | "kind">
 	kind: TKind;
 };
 
+type StorageApplyResource<T, TKind extends string> = Omit<T, "apiVersion" | "kind"> & {
+	apiVersion: "storage.k8s.io/v1";
+	kind: TKind;
+};
+
 export type ClusterApplyResource =
+	| AppsApplyResource<k8s.V1ControllerRevision, "ControllerRevision">
 	| AppsApplyResource<k8s.V1Deployment, "Deployment">
 	| AppsApplyResource<k8s.V1ReplicaSet, "ReplicaSet">
+	| AppsApplyResource<k8s.V1StatefulSet, "StatefulSet">
+	| CoreApplyResource<k8s.V1ConfigMap, "ConfigMap">
 	| CoreApplyResource<k8s.V1Namespace, "Namespace">
 	| CoreApplyResource<k8s.V1Node, "Node">
+	| CoreApplyResource<k8s.V1PersistentVolume, "PersistentVolume">
+	| CoreApplyResource<k8s.V1PersistentVolumeClaim, "PersistentVolumeClaim">
 	| CoreApplyResource<k8s.V1Pod, "Pod">
-	| CoreApplyResource<k8s.V1Service, "Service">;
+	| CoreApplyResource<k8s.V1Secret, "Secret">
+	| CoreApplyResource<k8s.V1Service, "Service">
+	| StorageApplyResource<k8s.V1StorageClass, "StorageClass">
+	| StorageApplyResource<k8s.V1VolumeAttachment, "VolumeAttachment">;
 export type ClusterApplyResult<T extends readonly ClusterApplyResource[]> = {
 	-readonly [K in keyof T]: T[K];
 };
@@ -63,6 +76,78 @@ async function applyResource(
 	if (isService(resource)) {
 		return await applyService(cluster, resource);
 	}
+	if (isConfigMap(resource)) {
+		return await applyNamespacedResource(
+			cluster,
+			resource,
+			(req) => cluster.api.corev1.readNamespacedConfigMap(req),
+			(req, opts) => cluster.api.corev1.patchNamespacedConfigMap(req, opts),
+			(req) => cluster.api.corev1.createNamespacedConfigMap(req),
+		);
+	}
+	if (isSecret(resource)) {
+		return await applyNamespacedResource(
+			cluster,
+			resource,
+			(req) => cluster.api.corev1.readNamespacedSecret(req),
+			(req, opts) => cluster.api.corev1.patchNamespacedSecret(req, opts),
+			(req) => cluster.api.corev1.createNamespacedSecret(req),
+		);
+	}
+	if (isPersistentVolume(resource)) {
+		return await applyClusterResource(
+			cluster,
+			resource,
+			(req) => cluster.api.corev1.readPersistentVolume(req),
+			(req, opts) => cluster.api.corev1.patchPersistentVolume(req, opts),
+			(req) => cluster.api.corev1.createPersistentVolume(req),
+		);
+	}
+	if (isPersistentVolumeClaim(resource)) {
+		return await applyNamespacedResource(
+			cluster,
+			resource,
+			(req) => cluster.api.corev1.readNamespacedPersistentVolumeClaim(req),
+			(req, opts) => cluster.api.corev1.patchNamespacedPersistentVolumeClaim(req, opts),
+			(req) => cluster.api.corev1.createNamespacedPersistentVolumeClaim(req),
+		);
+	}
+	if (isStorageClass(resource)) {
+		return await applyClusterResource(
+			cluster,
+			resource,
+			(req) => cluster.api.storagev1.readStorageClass(req),
+			(req, opts) => cluster.api.storagev1.patchStorageClass(req, opts),
+			(req) => cluster.api.storagev1.createStorageClass(req),
+		);
+	}
+	if (isVolumeAttachment(resource)) {
+		return await applyClusterResource(
+			cluster,
+			resource,
+			(req) => cluster.api.storagev1.readVolumeAttachment(req),
+			(req, opts) => cluster.api.storagev1.patchVolumeAttachment(req, opts),
+			(req) => cluster.api.storagev1.createVolumeAttachment(req),
+		);
+	}
+	if (isStatefulSet(resource)) {
+		return await applyNamespacedResource(
+			cluster,
+			resource,
+			(req) => cluster.api.appsv1.readNamespacedStatefulSet(req),
+			(req, opts) => cluster.api.appsv1.patchNamespacedStatefulSet(req, opts),
+			(req) => cluster.api.appsv1.createNamespacedStatefulSet(req),
+		);
+	}
+	if (isControllerRevision(resource)) {
+		return await applyNamespacedResource(
+			cluster,
+			resource,
+			(req) => cluster.api.appsv1.readNamespacedControllerRevision(req),
+			(req, opts) => cluster.api.appsv1.patchNamespacedControllerRevision(req, opts),
+			(req) => cluster.api.appsv1.createNamespacedControllerRevision(req),
+		);
+	}
 	throw new Error(`Unsupported apply resource ${resourceKey(resource)}`);
 }
 
@@ -88,6 +173,104 @@ function isDeployment(resource: KubernetesObject): resource is k8s.V1Deployment 
 
 function isReplicaSet(resource: KubernetesObject): resource is k8s.V1ReplicaSet {
 	return resourceKey(resource) === "apps/v1/ReplicaSet";
+}
+
+function isStatefulSet(resource: KubernetesObject): resource is k8s.V1StatefulSet {
+	return resourceKey(resource) === "apps/v1/StatefulSet";
+}
+
+function isControllerRevision(resource: KubernetesObject): resource is k8s.V1ControllerRevision {
+	return resourceKey(resource) === "apps/v1/ControllerRevision";
+}
+
+function isConfigMap(resource: KubernetesObject): resource is k8s.V1ConfigMap {
+	return resourceKey(resource) === "v1/ConfigMap";
+}
+
+function isSecret(resource: KubernetesObject): resource is k8s.V1Secret {
+	return resourceKey(resource) === "v1/Secret";
+}
+
+function isPersistentVolume(resource: KubernetesObject): resource is k8s.V1PersistentVolume {
+	return resourceKey(resource) === "v1/PersistentVolume";
+}
+
+function isPersistentVolumeClaim(
+	resource: KubernetesObject,
+): resource is k8s.V1PersistentVolumeClaim {
+	return resourceKey(resource) === "v1/PersistentVolumeClaim";
+}
+
+function isStorageClass(resource: KubernetesObject): resource is k8s.V1StorageClass {
+	return resourceKey(resource) === "storage.k8s.io/v1/StorageClass";
+}
+
+function isVolumeAttachment(resource: KubernetesObject): resource is k8s.V1VolumeAttachment {
+	return resourceKey(resource) === "storage.k8s.io/v1/VolumeAttachment";
+}
+
+async function applyClusterResource<T extends KubernetesObject>(
+	cluster: Cluster,
+	resource: T,
+	readFn: (req: { name: string }) => Promise<T>,
+	patchFn: (req: { name: string; body: unknown }, options?: unknown) => Promise<T>,
+	createFn: (req: { body: T }) => Promise<T>,
+): Promise<T> {
+	const desired = prepareDesiredResource(resource, false);
+	const name = requiredName(desired);
+	try {
+		return await retryConflicts(cluster.ctx, async () => {
+			const existing = await readFn({ name });
+			return await patchFn(
+				{
+					name,
+					body: createApplyPatch(existing, desired),
+				},
+				MERGE_PATCH_OPTIONS,
+			);
+		});
+	} catch (error) {
+		if (!isNotFoundError(error)) {
+			throw error;
+		}
+		return await createFn({ body: withLastApplied(desired) });
+	}
+}
+
+async function applyNamespacedResource<T extends KubernetesObject>(
+	cluster: Cluster,
+	resource: T,
+	readFn: (req: { name: string; namespace: string }) => Promise<T>,
+	patchFn: (
+		req: { name: string; namespace: string; body: unknown },
+		options?: unknown,
+	) => Promise<T>,
+	createFn: (req: { namespace: string; body: T }) => Promise<T>,
+): Promise<T> {
+	const desired = prepareDesiredResource(resource, true);
+	const name = requiredName(desired);
+	const namespace = requiredNamespace(desired);
+	try {
+		return await retryConflicts(cluster.ctx, async () => {
+			const existing = await readFn({ name, namespace });
+			return await patchFn(
+				{
+					name,
+					namespace,
+					body: createApplyPatch(existing, desired),
+				},
+				MERGE_PATCH_OPTIONS,
+			);
+		});
+	} catch (error) {
+		if (!isNotFoundError(error)) {
+			throw error;
+		}
+		return await createFn({
+			namespace,
+			body: withLastApplied(desired),
+		});
+	}
 }
 
 async function applyNamespace(

@@ -2,51 +2,83 @@ import { retryConflicts } from "../../../../retry.js";
 import { labelSelectorAsSelector } from "../../../../apimachinery/pkg/apis/meta/v1/helpers.js";
 import { strategicMergePatch } from "../../../../apimachinery/pkg/util/strategicpatch/patch.js";
 import type { Etcd } from "../../../../cluster/etcd.js";
-import { DeploymentStore, ReplicaSetStore, Store } from "../../../../cluster/storage/index.js";
+import {
+	ControllerRevisionStore,
+	DeploymentStore,
+	ReplicaSetStore,
+	StatefulSetStore,
+	Store,
+} from "../../../../cluster/storage/index.js";
 import type * as context from "../../../../go/context.js";
 import { BadRequest, NotFound, UnsupportedMediaType } from "../../../errors.js";
 import { filterByFields, parseFieldSelector } from "../../../fields.js";
 import { filterByLabels, parseLabelSelector } from "../../../labels.js";
 import { PatchStrategy } from "../../../patch.js";
 import type {
+	V1ControllerRevision,
+	V1ControllerRevisionList,
 	V1Deployment,
 	V1DeploymentList,
 	V1LabelSelector,
 	V1ReplicaSet,
 	V1ReplicaSetList,
 	V1Scale,
+	V1StatefulSet,
+	V1StatefulSetList,
 	V1Status,
 } from "../../models/index.js";
 import type {
 	AppsV1Api as AppsV1ApiInterface,
+	AppsV1ApiCreateNamespacedControllerRevisionRequest,
 	AppsV1ApiCreateNamespacedDeploymentRequest,
 	AppsV1ApiCreateNamespacedReplicaSetRequest,
+	AppsV1ApiCreateNamespacedStatefulSetRequest,
+	AppsV1ApiDeleteCollectionNamespacedControllerRevisionRequest,
 	AppsV1ApiDeleteCollectionNamespacedDeploymentRequest,
 	AppsV1ApiDeleteCollectionNamespacedReplicaSetRequest,
+	AppsV1ApiDeleteCollectionNamespacedStatefulSetRequest,
+	AppsV1ApiDeleteNamespacedControllerRevisionRequest,
 	AppsV1ApiDeleteNamespacedDeploymentRequest,
 	AppsV1ApiDeleteNamespacedReplicaSetRequest,
+	AppsV1ApiDeleteNamespacedStatefulSetRequest,
+	AppsV1ApiListControllerRevisionForAllNamespacesRequest,
 	AppsV1ApiListDeploymentForAllNamespacesRequest,
+	AppsV1ApiListNamespacedControllerRevisionRequest,
 	AppsV1ApiListNamespacedDeploymentRequest,
 	AppsV1ApiListNamespacedReplicaSetRequest,
+	AppsV1ApiListNamespacedStatefulSetRequest,
 	AppsV1ApiListReplicaSetForAllNamespacesRequest,
+	AppsV1ApiListStatefulSetForAllNamespacesRequest,
+	AppsV1ApiPatchNamespacedControllerRevisionRequest,
 	AppsV1ApiPatchNamespacedDeploymentRequest,
 	AppsV1ApiPatchNamespacedDeploymentScaleRequest,
 	AppsV1ApiPatchNamespacedDeploymentStatusRequest,
 	AppsV1ApiPatchNamespacedReplicaSetRequest,
 	AppsV1ApiPatchNamespacedReplicaSetScaleRequest,
 	AppsV1ApiPatchNamespacedReplicaSetStatusRequest,
+	AppsV1ApiPatchNamespacedStatefulSetRequest,
+	AppsV1ApiPatchNamespacedStatefulSetScaleRequest,
+	AppsV1ApiPatchNamespacedStatefulSetStatusRequest,
+	AppsV1ApiReadNamespacedControllerRevisionRequest,
 	AppsV1ApiReadNamespacedDeploymentRequest,
 	AppsV1ApiReadNamespacedDeploymentScaleRequest,
 	AppsV1ApiReadNamespacedDeploymentStatusRequest,
 	AppsV1ApiReadNamespacedReplicaSetRequest,
 	AppsV1ApiReadNamespacedReplicaSetScaleRequest,
 	AppsV1ApiReadNamespacedReplicaSetStatusRequest,
+	AppsV1ApiReadNamespacedStatefulSetRequest,
+	AppsV1ApiReadNamespacedStatefulSetScaleRequest,
+	AppsV1ApiReadNamespacedStatefulSetStatusRequest,
+	AppsV1ApiReplaceNamespacedControllerRevisionRequest,
 	AppsV1ApiReplaceNamespacedDeploymentRequest,
 	AppsV1ApiReplaceNamespacedDeploymentScaleRequest,
 	AppsV1ApiReplaceNamespacedDeploymentStatusRequest,
 	AppsV1ApiReplaceNamespacedReplicaSetRequest,
 	AppsV1ApiReplaceNamespacedReplicaSetScaleRequest,
 	AppsV1ApiReplaceNamespacedReplicaSetStatusRequest,
+	AppsV1ApiReplaceNamespacedStatefulSetRequest,
+	AppsV1ApiReplaceNamespacedStatefulSetScaleRequest,
+	AppsV1ApiReplaceNamespacedStatefulSetStatusRequest,
 } from "../types/AppsV1Api.js";
 import { rethrowApiErrors } from "./errors.js";
 import { listResourceVersionOptions } from "./resource-version.js";
@@ -61,11 +93,15 @@ export class AppsV1Api implements AppsV1ApiInterface {
 	private readonly ctx: context.Context;
 	private readonly deployments: Store<V1Deployment>;
 	private readonly replicaSets: Store<V1ReplicaSet>;
+	private readonly statefulSets: Store<V1StatefulSet>;
+	private readonly controllerRevisions: Store<V1ControllerRevision>;
 
 	public constructor(options: AppsV1ApiOptions) {
 		this.ctx = options.ctx;
 		this.deployments = new DeploymentStore(this.ctx, options.etcd);
 		this.replicaSets = new ReplicaSetStore(this.ctx, options.etcd);
+		this.statefulSets = new StatefulSetStore(this.ctx, options.etcd);
+		this.controllerRevisions = new ControllerRevisionStore(this.ctx, options.etcd);
 	}
 
 	public async createNamespacedDeployment(
@@ -312,6 +348,242 @@ export class AppsV1Api implements AppsV1ApiInterface {
 		return await this.replaceStatus(this.replicaSets, request);
 	}
 
+	public async createNamespacedStatefulSet(
+		request: AppsV1ApiCreateNamespacedStatefulSetRequest,
+	): Promise<V1StatefulSet> {
+		return await rethrowApiErrors(async () => {
+			request.body.metadata ??= {};
+			request.body.metadata.namespace ??= request.namespace;
+			return await this.statefulSets.create(request.body);
+		});
+	}
+
+	public async deleteCollectionNamespacedStatefulSet(
+		request: AppsV1ApiDeleteCollectionNamespacedStatefulSetRequest,
+	): Promise<V1Status> {
+		return await rethrowApiErrors(async () => {
+			const list = await this.list(this.statefulSets, request.namespace, request);
+			for (const item of list.items) {
+				const name = item.metadata?.name;
+				if (name) {
+					await this.deleteStatefulSet({ ...request, name, namespace: request.namespace });
+				}
+			}
+			return successStatus();
+		});
+	}
+
+	public async deleteNamespacedStatefulSet(
+		request: AppsV1ApiDeleteNamespacedStatefulSetRequest,
+	): Promise<V1Status> {
+		return await rethrowApiErrors(async () => await this.deleteStatefulSet(request));
+	}
+
+	public async listStatefulSetForAllNamespaces(
+		request: AppsV1ApiListStatefulSetForAllNamespacesRequest = {},
+	): Promise<V1StatefulSetList> {
+		return await this.list(this.statefulSets, undefined, request);
+	}
+
+	public async listNamespacedStatefulSet(
+		request: AppsV1ApiListNamespacedStatefulSetRequest,
+	): Promise<V1StatefulSetList> {
+		return await this.list(this.statefulSets, request.namespace, request);
+	}
+
+	public async patchNamespacedStatefulSet(
+		request: AppsV1ApiPatchNamespacedStatefulSetRequest,
+		options?: unknown,
+	): Promise<V1StatefulSet> {
+		return await this.patchResource(this.statefulSets, "StatefulSet.apps", request, options);
+	}
+
+	public async patchNamespacedStatefulSetScale(
+		request: AppsV1ApiPatchNamespacedStatefulSetScaleRequest,
+		options?: unknown,
+	): Promise<V1Scale> {
+		return await rethrowApiErrors(async () => {
+			validateMergePatchContentType(options);
+			return await retryConflicts(this.ctx, async () => {
+				const statefulSet = await this.getStatefulSet(request.name, request.namespace);
+				const patched = mergePatch(statefulSetScale(statefulSet), request.body);
+				statefulSet.spec ??= { selector: {}, template: {} };
+				statefulSet.spec.replicas = patched.spec?.replicas ?? statefulSet.spec.replicas;
+				const updated = await this.statefulSets.update(request.name, statefulSet);
+				return statefulSetScale(updated);
+			});
+		});
+	}
+
+	public async patchNamespacedStatefulSetStatus(
+		request: AppsV1ApiPatchNamespacedStatefulSetStatusRequest,
+		options?: unknown,
+	): Promise<V1StatefulSet> {
+		return await this.patchStatus(this.statefulSets, "StatefulSet.apps", request, options);
+	}
+
+	public async readNamespacedStatefulSet(
+		request: AppsV1ApiReadNamespacedStatefulSetRequest,
+	): Promise<V1StatefulSet> {
+		return await rethrowApiErrors(
+			async () => await this.getStatefulSet(request.name, request.namespace),
+		);
+	}
+
+	public async readNamespacedStatefulSetScale(
+		request: AppsV1ApiReadNamespacedStatefulSetScaleRequest,
+	): Promise<V1Scale> {
+		return await rethrowApiErrors(async () =>
+			statefulSetScale(await this.getStatefulSet(request.name, request.namespace)),
+		);
+	}
+
+	public async readNamespacedStatefulSetStatus(
+		request: AppsV1ApiReadNamespacedStatefulSetStatusRequest,
+	): Promise<V1StatefulSet> {
+		return await this.readNamespacedStatefulSet(request);
+	}
+
+	public async replaceNamespacedStatefulSet(
+		request: AppsV1ApiReplaceNamespacedStatefulSetRequest,
+	): Promise<V1StatefulSet> {
+		return await this.replaceResource(this.statefulSets, request);
+	}
+
+	public async replaceNamespacedStatefulSetScale(
+		request: AppsV1ApiReplaceNamespacedStatefulSetScaleRequest,
+	): Promise<V1Scale> {
+		return await rethrowApiErrors(async () => {
+			return await retryConflicts(this.ctx, async () => {
+				const statefulSet = await this.getStatefulSet(request.name, request.namespace);
+				statefulSet.spec ??= { selector: {}, template: {} };
+				statefulSet.spec.replicas = request.body.spec?.replicas ?? statefulSet.spec.replicas;
+				const updated = await this.statefulSets.update(request.name, statefulSet);
+				return statefulSetScale(updated);
+			});
+		});
+	}
+
+	public async replaceNamespacedStatefulSetStatus(
+		request: AppsV1ApiReplaceNamespacedStatefulSetStatusRequest,
+	): Promise<V1StatefulSet> {
+		return await this.replaceStatus(this.statefulSets, request);
+	}
+
+	public async createNamespacedControllerRevision(
+		request: AppsV1ApiCreateNamespacedControllerRevisionRequest,
+	): Promise<V1ControllerRevision> {
+		return await rethrowApiErrors(async () => {
+			request.body.metadata ??= {};
+			request.body.metadata.namespace ??= request.namespace;
+			return await this.controllerRevisions.create(request.body);
+		});
+	}
+
+	public async deleteCollectionNamespacedControllerRevision(
+		request: AppsV1ApiDeleteCollectionNamespacedControllerRevisionRequest,
+	): Promise<V1Status> {
+		return await rethrowApiErrors(async () => {
+			const list = await this.list(this.controllerRevisions, request.namespace, request);
+			for (const item of list.items) {
+				const name = item.metadata?.name;
+				if (name) {
+					await deleteResource(
+						this.ctx,
+						this.controllerRevisions,
+						"ControllerRevision.apps",
+						name,
+						request.namespace,
+						request,
+					);
+				}
+			}
+			return successStatus();
+		});
+	}
+
+	public async deleteNamespacedControllerRevision(
+		request: AppsV1ApiDeleteNamespacedControllerRevisionRequest,
+	): Promise<V1Status> {
+		return await rethrowApiErrors(async () => {
+			await deleteResource(
+				this.ctx,
+				this.controllerRevisions,
+				"ControllerRevision.apps",
+				request.name,
+				request.namespace,
+				request,
+			);
+			return successStatus();
+		});
+	}
+
+	public async listControllerRevisionForAllNamespaces(
+		request: AppsV1ApiListControllerRevisionForAllNamespacesRequest = {},
+	): Promise<V1ControllerRevisionList> {
+		return await this.list(this.controllerRevisions, undefined, request);
+	}
+
+	public async listNamespacedControllerRevision(
+		request: AppsV1ApiListNamespacedControllerRevisionRequest,
+	): Promise<V1ControllerRevisionList> {
+		return await this.list(this.controllerRevisions, request.namespace, request);
+	}
+
+	public async patchNamespacedControllerRevision(
+		request: AppsV1ApiPatchNamespacedControllerRevisionRequest,
+		options?: unknown,
+	): Promise<V1ControllerRevision> {
+		return await this.patchResource(
+			this.controllerRevisions,
+			"ControllerRevision.apps",
+			request,
+			options,
+		);
+	}
+
+	public async readNamespacedControllerRevision(
+		request: AppsV1ApiReadNamespacedControllerRevisionRequest,
+	): Promise<V1ControllerRevision> {
+		return await rethrowApiErrors(async () => {
+			const rev = await this.controllerRevisions.get(request.name, request.namespace);
+			if (!rev) {
+				throw new NotFound(`ControllerRevision.apps "${request.name}" not found`);
+			}
+			return rev;
+		});
+	}
+
+	public async replaceNamespacedControllerRevision(
+		request: AppsV1ApiReplaceNamespacedControllerRevisionRequest,
+	): Promise<V1ControllerRevision> {
+		return await this.replaceResource(this.controllerRevisions, request);
+	}
+
+	private async getStatefulSet(name: string, namespace: string): Promise<V1StatefulSet> {
+		const statefulSet = await this.statefulSets.get(name, namespace);
+		if (!statefulSet) {
+			throw new NotFound(`StatefulSet.apps "${name}" not found`);
+		}
+		return statefulSet;
+	}
+
+	private async deleteStatefulSet(
+		request:
+			| AppsV1ApiDeleteNamespacedStatefulSetRequest
+			| (AppsV1ApiDeleteCollectionNamespacedStatefulSetRequest & { name: string }),
+	): Promise<V1Status> {
+		await deleteResource(
+			this.ctx,
+			this.statefulSets,
+			"StatefulSet.apps",
+			request.name,
+			request.namespace,
+			request,
+		);
+		return successStatus();
+	}
+
 	private async getDeployment(name: string, namespace: string): Promise<V1Deployment> {
 		const deployment = await this.deployments.get(name, namespace);
 		if (!deployment) {
@@ -360,7 +632,7 @@ export class AppsV1Api implements AppsV1ApiInterface {
 		return successStatus();
 	}
 
-	private async list<T extends V1Deployment | V1ReplicaSet>(
+	private async list<T extends V1Deployment | V1ReplicaSet | V1StatefulSet | V1ControllerRevision>(
 		store: Store<T>,
 		namespace: string | undefined,
 		request: ListRequest,
@@ -381,10 +653,9 @@ export class AppsV1Api implements AppsV1ApiInterface {
 		});
 	}
 
-	private async replaceResource<T extends V1Deployment | V1ReplicaSet>(
-		store: Store<T>,
-		request: { name: string; namespace: string; body: T },
-	): Promise<T> {
+	private async replaceResource<
+		T extends V1Deployment | V1ReplicaSet | V1StatefulSet | V1ControllerRevision,
+	>(store: Store<T>, request: { name: string; namespace: string; body: T }): Promise<T> {
 		return await rethrowApiErrors(async () => {
 			const replace = async () => {
 				request.body.metadata ??= {};
@@ -399,7 +670,9 @@ export class AppsV1Api implements AppsV1ApiInterface {
 		});
 	}
 
-	private async patchResource<T extends V1Deployment | V1ReplicaSet>(
+	private async patchResource<
+		T extends V1Deployment | V1ReplicaSet | V1StatefulSet | V1ControllerRevision,
+	>(
 		store: Store<T>,
 		kind: string,
 		request: { name: string; namespace: string; body: unknown },
@@ -425,7 +698,7 @@ export class AppsV1Api implements AppsV1ApiInterface {
 		});
 	}
 
-	private async replaceStatus<T extends V1Deployment | V1ReplicaSet>(
+	private async replaceStatus<T extends V1Deployment | V1ReplicaSet | V1StatefulSet>(
 		store: Store<T>,
 		request: { name: string; namespace: string; body: T },
 	): Promise<T> {
@@ -439,7 +712,7 @@ export class AppsV1Api implements AppsV1ApiInterface {
 		});
 	}
 
-	private async patchStatus<T extends V1Deployment | V1ReplicaSet>(
+	private async patchStatus<T extends V1Deployment | V1ReplicaSet | V1StatefulSet>(
 		store: Store<T>,
 		kind: string,
 		request: { name: string; namespace: string; body: unknown },
@@ -509,6 +782,21 @@ function replicaSetScale(replicaSet: V1ReplicaSet): V1Scale {
 	};
 }
 
+function statefulSetScale(statefulSet: V1StatefulSet): V1Scale {
+	return {
+		apiVersion: "autoscaling/v1",
+		kind: "Scale",
+		metadata: scaleMetadata(statefulSet),
+		spec: {
+			replicas: statefulSet.spec?.replicas ?? 0,
+		},
+		status: {
+			replicas: statefulSet.status?.replicas ?? 0,
+			selector: labelSelectorToString(statefulSet.spec?.selector),
+		},
+	};
+}
+
 function labelSelectorToString(selector: V1LabelSelector | undefined): string {
 	const [converted, err] = labelSelectorAsSelector(selector);
 	if (err || !converted) {
@@ -517,7 +805,7 @@ function labelSelectorToString(selector: V1LabelSelector | undefined): string {
 	return converted.string();
 }
 
-function scaleMetadata(resource: V1Deployment | V1ReplicaSet): V1Scale["metadata"] {
+function scaleMetadata(resource: V1Deployment | V1ReplicaSet | V1StatefulSet): V1Scale["metadata"] {
 	return {
 		name: resource.metadata?.name,
 		namespace: resource.metadata?.namespace,

@@ -478,6 +478,12 @@ export class GarbageCollector {
 			if (item.apiVersion === "apps/v1" && item.kind === "ReplicaSet") {
 				return [await this.api.appsv1.readNamespacedReplicaSet(item), undefined];
 			}
+			if (item.apiVersion === "apps/v1" && item.kind === "StatefulSet") {
+				return [await this.api.appsv1.readNamespacedStatefulSet(item), undefined];
+			}
+			if (item.apiVersion === "apps/v1" && item.kind === "ControllerRevision") {
+				return [await this.api.appsv1.readNamespacedControllerRevision(item), undefined];
+			}
 			if (item.apiVersion === "v1" && item.kind === "Node") {
 				return [await this.api.corev1.readNode({ name: item.name }), undefined];
 			}
@@ -486,6 +492,24 @@ export class GarbageCollector {
 			}
 			if (item.apiVersion === "v1" && item.kind === "Service") {
 				return [await this.api.corev1.readNamespacedService(item), undefined];
+			}
+			if (item.apiVersion === "v1" && item.kind === "ConfigMap") {
+				return [await this.api.corev1.readNamespacedConfigMap(item), undefined];
+			}
+			if (item.apiVersion === "v1" && item.kind === "Secret") {
+				return [await this.api.corev1.readNamespacedSecret(item), undefined];
+			}
+			if (item.apiVersion === "v1" && item.kind === "PersistentVolume") {
+				return [await this.api.corev1.readPersistentVolume({ name: item.name }), undefined];
+			}
+			if (item.apiVersion === "v1" && item.kind === "PersistentVolumeClaim") {
+				return [await this.api.corev1.readNamespacedPersistentVolumeClaim(item), undefined];
+			}
+			if (item.apiVersion === "storage.k8s.io/v1" && item.kind === "StorageClass") {
+				return [await this.api.storagev1.readStorageClass({ name: item.name }), undefined];
+			}
+			if (item.apiVersion === "storage.k8s.io/v1" && item.kind === "VolumeAttachment") {
+				return [await this.api.storagev1.readVolumeAttachment({ name: item.name }), undefined];
 			}
 			if (item.apiVersion === "discovery.k8s.io/v1" && item.kind === "EndpointSlice") {
 				return [await this.api.discoveryv1.readNamespacedEndpointSlice(item), undefined];
@@ -624,6 +648,70 @@ export class GarbageCollector {
 				this.dependencyGraphBuilder.cacheObject(replicaSet);
 				return [replicaSet, undefined];
 			}
+			if (identity.apiVersion === "apps/v1" && identity.kind === "StatefulSet") {
+				const statefulSet = await this.api.appsv1.patchNamespacedStatefulSet(
+					{ name: identity.name, namespace: identity.namespace, body },
+					options,
+				);
+				this.dependencyGraphBuilder.cacheObject(statefulSet);
+				return [statefulSet, undefined];
+			}
+			if (identity.apiVersion === "apps/v1" && identity.kind === "ControllerRevision") {
+				const rev = await this.api.appsv1.patchNamespacedControllerRevision(
+					{ name: identity.name, namespace: identity.namespace, body },
+					options,
+				);
+				this.dependencyGraphBuilder.cacheObject(rev);
+				return [rev, undefined];
+			}
+			if (identity.apiVersion === "v1" && identity.kind === "ConfigMap") {
+				const cm = await this.api.corev1.patchNamespacedConfigMap(
+					{ name: identity.name, namespace: identity.namespace, body },
+					options,
+				);
+				this.dependencyGraphBuilder.cacheObject(cm);
+				return [cm, undefined];
+			}
+			if (identity.apiVersion === "v1" && identity.kind === "Secret") {
+				const sec = await this.api.corev1.patchNamespacedSecret(
+					{ name: identity.name, namespace: identity.namespace, body },
+					options,
+				);
+				this.dependencyGraphBuilder.cacheObject(sec);
+				return [sec, undefined];
+			}
+			if (identity.apiVersion === "v1" && identity.kind === "PersistentVolume") {
+				const pv = await this.api.corev1.patchPersistentVolume(
+					{ name: identity.name, body },
+					options,
+				);
+				this.dependencyGraphBuilder.cacheObject(pv);
+				return [pv, undefined];
+			}
+			if (identity.apiVersion === "v1" && identity.kind === "PersistentVolumeClaim") {
+				const pvc = await this.api.corev1.patchNamespacedPersistentVolumeClaim(
+					{ name: identity.name, namespace: identity.namespace, body },
+					options,
+				);
+				this.dependencyGraphBuilder.cacheObject(pvc);
+				return [pvc, undefined];
+			}
+			if (identity.apiVersion === "storage.k8s.io/v1" && identity.kind === "StorageClass") {
+				const sc = await this.api.storagev1.patchStorageClass(
+					{ name: identity.name, body },
+					options,
+				);
+				this.dependencyGraphBuilder.cacheObject(sc);
+				return [sc, undefined];
+			}
+			if (identity.apiVersion === "storage.k8s.io/v1" && identity.kind === "VolumeAttachment") {
+				const va = await this.api.storagev1.patchVolumeAttachment(
+					{ name: identity.name, body },
+					options,
+				);
+				this.dependencyGraphBuilder.cacheObject(va);
+				return [va, undefined];
+			}
 			if (identity.apiVersion === "v1" && identity.kind === "Node") {
 				const node = await this.api.corev1.patchNode(
 					{
@@ -748,6 +836,99 @@ export class GarbageCollector {
 					);
 					return;
 				}
+				if (identity.apiVersion === "apps/v1" && identity.kind === "StatefulSet") {
+					const latest = await this.api.appsv1.readNamespacedStatefulSet(identity);
+					mutate(latest);
+					this.dependencyGraphBuilder.cacheObject(
+						await this.api.appsv1.replaceNamespacedStatefulSet({
+							name: identity.name,
+							namespace: identity.namespace,
+							body: latest,
+						}),
+					);
+					return;
+				}
+				if (identity.apiVersion === "apps/v1" && identity.kind === "ControllerRevision") {
+					const latest = await this.api.appsv1.readNamespacedControllerRevision(identity);
+					mutate(latest);
+					this.dependencyGraphBuilder.cacheObject(
+						await this.api.appsv1.replaceNamespacedControllerRevision({
+							name: identity.name,
+							namespace: identity.namespace,
+							body: latest,
+						}),
+					);
+					return;
+				}
+				if (identity.apiVersion === "v1" && identity.kind === "ConfigMap") {
+					const latest = await this.api.corev1.readNamespacedConfigMap(identity);
+					mutate(latest);
+					this.dependencyGraphBuilder.cacheObject(
+						await this.api.corev1.replaceNamespacedConfigMap({
+							name: identity.name,
+							namespace: identity.namespace,
+							body: latest,
+						}),
+					);
+					return;
+				}
+				if (identity.apiVersion === "v1" && identity.kind === "Secret") {
+					const latest = await this.api.corev1.readNamespacedSecret(identity);
+					mutate(latest);
+					this.dependencyGraphBuilder.cacheObject(
+						await this.api.corev1.replaceNamespacedSecret({
+							name: identity.name,
+							namespace: identity.namespace,
+							body: latest,
+						}),
+					);
+					return;
+				}
+				if (identity.apiVersion === "v1" && identity.kind === "PersistentVolume") {
+					const latest = await this.api.corev1.readPersistentVolume({ name: identity.name });
+					mutate(latest);
+					this.dependencyGraphBuilder.cacheObject(
+						await this.api.corev1.replacePersistentVolume({
+							name: identity.name,
+							body: latest,
+						}),
+					);
+					return;
+				}
+				if (identity.apiVersion === "v1" && identity.kind === "PersistentVolumeClaim") {
+					const latest = await this.api.corev1.readNamespacedPersistentVolumeClaim(identity);
+					mutate(latest);
+					this.dependencyGraphBuilder.cacheObject(
+						await this.api.corev1.replaceNamespacedPersistentVolumeClaim({
+							name: identity.name,
+							namespace: identity.namespace,
+							body: latest,
+						}),
+					);
+					return;
+				}
+				if (identity.apiVersion === "storage.k8s.io/v1" && identity.kind === "StorageClass") {
+					const latest = await this.api.storagev1.readStorageClass({ name: identity.name });
+					mutate(latest);
+					this.dependencyGraphBuilder.cacheObject(
+						await this.api.storagev1.replaceStorageClass({
+							name: identity.name,
+							body: latest,
+						}),
+					);
+					return;
+				}
+				if (identity.apiVersion === "storage.k8s.io/v1" && identity.kind === "VolumeAttachment") {
+					const latest = await this.api.storagev1.readVolumeAttachment({ name: identity.name });
+					mutate(latest);
+					this.dependencyGraphBuilder.cacheObject(
+						await this.api.storagev1.replaceVolumeAttachment({
+							name: identity.name,
+							body: latest,
+						}),
+					);
+					return;
+				}
 				if (identity.apiVersion === "v1" && identity.kind === "Node") {
 					const latest = await this.api.corev1.readNode({ name: identity.name });
 					mutate(latest);
@@ -843,6 +1024,75 @@ export class GarbageCollector {
 				});
 				return undefined;
 			}
+			if (identity.apiVersion === "apps/v1" && identity.kind === "StatefulSet") {
+				await this.api.appsv1.deleteNamespacedStatefulSet({
+					name: identity.name,
+					namespace: identity.namespace,
+					propagationPolicy,
+					body,
+				});
+				return undefined;
+			}
+			if (identity.apiVersion === "apps/v1" && identity.kind === "ControllerRevision") {
+				await this.api.appsv1.deleteNamespacedControllerRevision({
+					name: identity.name,
+					namespace: identity.namespace,
+					propagationPolicy,
+					body,
+				});
+				return undefined;
+			}
+			if (identity.apiVersion === "v1" && identity.kind === "ConfigMap") {
+				await this.api.corev1.deleteNamespacedConfigMap({
+					name: identity.name,
+					namespace: identity.namespace,
+					propagationPolicy,
+					body,
+				});
+				return undefined;
+			}
+			if (identity.apiVersion === "v1" && identity.kind === "Secret") {
+				await this.api.corev1.deleteNamespacedSecret({
+					name: identity.name,
+					namespace: identity.namespace,
+					propagationPolicy,
+					body,
+				});
+				return undefined;
+			}
+			if (identity.apiVersion === "v1" && identity.kind === "PersistentVolume") {
+				await this.api.corev1.deletePersistentVolume({
+					name: identity.name,
+					propagationPolicy,
+					body,
+				});
+				return undefined;
+			}
+			if (identity.apiVersion === "v1" && identity.kind === "PersistentVolumeClaim") {
+				await this.api.corev1.deleteNamespacedPersistentVolumeClaim({
+					name: identity.name,
+					namespace: identity.namespace,
+					propagationPolicy,
+					body,
+				});
+				return undefined;
+			}
+			if (identity.apiVersion === "storage.k8s.io/v1" && identity.kind === "StorageClass") {
+				await this.api.storagev1.deleteStorageClass({
+					name: identity.name,
+					propagationPolicy,
+					body,
+				});
+				return undefined;
+			}
+			if (identity.apiVersion === "storage.k8s.io/v1" && identity.kind === "VolumeAttachment") {
+				await this.api.storagev1.deleteVolumeAttachment({
+					name: identity.name,
+					propagationPolicy,
+					body,
+				});
+				return undefined;
+			}
 			if (identity.apiVersion === "v1" && identity.kind === "Node") {
 				await this.api.corev1.deleteNode({
 					name: identity.name,
@@ -909,6 +1159,30 @@ function resourceIsNamespaced(reference: k8s.V1OwnerReference): boolean {
 	}
 	if (reference.apiVersion === "apps/v1" && reference.kind === "ReplicaSet") {
 		return true;
+	}
+	if (reference.apiVersion === "apps/v1" && reference.kind === "StatefulSet") {
+		return true;
+	}
+	if (reference.apiVersion === "apps/v1" && reference.kind === "ControllerRevision") {
+		return true;
+	}
+	if (reference.apiVersion === "v1" && reference.kind === "ConfigMap") {
+		return true;
+	}
+	if (reference.apiVersion === "v1" && reference.kind === "Secret") {
+		return true;
+	}
+	if (reference.apiVersion === "v1" && reference.kind === "PersistentVolume") {
+		return false;
+	}
+	if (reference.apiVersion === "v1" && reference.kind === "PersistentVolumeClaim") {
+		return true;
+	}
+	if (reference.apiVersion === "storage.k8s.io/v1" && reference.kind === "StorageClass") {
+		return false;
+	}
+	if (reference.apiVersion === "storage.k8s.io/v1" && reference.kind === "VolumeAttachment") {
+		return false;
 	}
 	if (reference.apiVersion === "v1" && reference.kind === "Node") {
 		return false;

@@ -1,4 +1,4 @@
-import type { AppsV1Api, CoreV1Api, DiscoveryV1Api } from "./gen/apis/types/index.js";
+import type { AppsV1Api, CoreV1Api, DiscoveryV1Api, StorageV1Api } from "./gen/apis/types/index.js";
 import type { V1ListMeta, V1ObjectMeta, V1Status } from "./gen/models/index.js";
 
 export type IntOrString = number | string;
@@ -70,6 +70,7 @@ export interface KubeClient {
 	appsv1: AppsV1Api;
 	corev1: CoreV1Api;
 	discoveryv1: DiscoveryV1Api;
+	storagev1: StorageV1Api;
 }
 
 export interface ObjectCache<T extends KubernetesObject> {
@@ -90,6 +91,7 @@ export interface K8s {
 	AppsV1Api: ApiConstructor<AppsV1Api>;
 	CoreV1Api: ApiConstructor<CoreV1Api>;
 	DiscoveryV1Api: ApiConstructor<DiscoveryV1Api>;
+	StorageV1Api: ApiConstructor<StorageV1Api>;
 	Exec: ApiConstructor<Exec>;
 	PatchStrategy: {
 		JsonPatch: "application/json-patch+json";

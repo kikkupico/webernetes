@@ -2,16 +2,24 @@ import { KubeConfig } from "./config.js";
 import { fieldSelectorMatches, parseFieldSelector } from "./fields.js";
 import { labelsMatch, parseLabelSelector } from "./labels.js";
 import {
+	ConfigMapStore,
+	ControllerRevisionStore,
 	EndpointSliceStore,
 	DeploymentStore,
 	EventStore,
 	NamespaceStore,
 	NodeStore,
+	PersistentVolumeClaimStore,
+	PersistentVolumeStore,
 	PodStore,
 	ReplicaSetStore,
+	SecretStore,
 	ServiceStore,
+	StatefulSetStore,
 	Storable,
+	StorageClassStore,
 	Store,
+	VolumeAttachmentStore,
 } from "../cluster/storage/index.js";
 
 type WatchCallback = (phase: string, apiObj: unknown, watchObj?: unknown) => void;
@@ -26,7 +34,9 @@ class AbortError extends Error {
 
 function getNamespaceFromPath(path: string): string | undefined {
 	const match =
-		/^\/(?:api\/v1|apis\/discovery\.k8s\.io\/v1|apis\/apps\/v1)\/namespaces\/([^/]+)/.exec(path);
+		/^\/(?:api\/v1|apis\/discovery\.k8s\.io\/v1|apis\/apps\/v1|apis\/storage\.k8s\.io\/v1)\/namespaces\/([^/]+)/.exec(
+			path,
+		);
 	if (!match) {
 		return undefined;
 	}
@@ -38,6 +48,7 @@ function parsePath(path: string): { kind: string; namespace?: string } | undefin
 	path = path.replace(/^\/api\/v1/, "");
 	path = path.replace(/^\/apis\/discovery\.k8s\.io\/v1/, "");
 	path = path.replace(/^\/apis\/apps\/v1/, "");
+	path = path.replace(/^\/apis\/storage\.k8s\.io\/v1/, "");
 	if (namespace) {
 		path = path.replace(`/namespaces/${namespace}`, "");
 	}
@@ -70,6 +81,22 @@ function storeFromKind(kind: string, config: KubeConfig): Store<Storable> {
 			return new EventStore(config.options.ctx, etcd);
 		case "namespaces":
 			return new NamespaceStore(config.options.ctx, etcd);
+		case "configmaps":
+			return new ConfigMapStore(config.options.ctx, etcd);
+		case "secrets":
+			return new SecretStore(config.options.ctx, etcd);
+		case "persistentvolumes":
+			return new PersistentVolumeStore(config.options.ctx, etcd);
+		case "persistentvolumeclaims":
+			return new PersistentVolumeClaimStore(config.options.ctx, etcd);
+		case "storageclasses":
+			return new StorageClassStore(config.options.ctx, etcd);
+		case "volumeattachments":
+			return new VolumeAttachmentStore(config.options.ctx, etcd);
+		case "statefulsets":
+			return new StatefulSetStore(config.options.ctx, etcd);
+		case "controllerrevisions":
+			return new ControllerRevisionStore(config.options.ctx, etcd);
 		default:
 			throw new Error(`Unsupported kind: ${kind}`);
 	}
