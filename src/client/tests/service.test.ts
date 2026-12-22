@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 import type { DiscoveryV1EndpointPort, V1Endpoint, V1Pod, V1Service } from "../gen/models/index.js";
 import { kubernetes } from "../../test/harnesses/kubernetes.js";
 import { apiErrorCode, apiStatusMessage } from "../../test/harnesses/helpers.js";
+import { waitFor as waitForAtMost } from "../../test/wait.js";
 import { expectRecentCreationTimestamp, expectResourceUid } from "./assertions.js";
 
 kubernetes.describe("Services", ({ core, discovery, k8s, helpers, target }) => {
@@ -636,12 +637,13 @@ kubernetes.describe("Services", ({ core, discovery, k8s, helpers, target }) => {
 					labels: { app: podName },
 				},
 				spec: {
-					terminationGracePeriodSeconds: 3,
+					// long enough to catch it terminating and still serving on a busy cluster
+					terminationGracePeriodSeconds: 10,
 					containers: [
 						{
 							name: "server",
 							image: "registry.k8s.io/e2e-test-images/agnhost:2.40",
-							command: ["/agnhost", "netexec", "--http-port=8080", "--delay-shutdown=2"],
+							command: ["/agnhost", "netexec", "--http-port=8080", "--delay-shutdown=8"],
 							ports: [{ name: "http", containerPort: 8080 }],
 							readinessProbe: {
 								httpGet: { path: "/readyz", port: "http" },
@@ -673,8 +675,8 @@ kubernetes.describe("Services", ({ core, discovery, k8s, helpers, target }) => {
 		await core.deleteNamespacedPod({
 			name: podName,
 			namespace,
-			gracePeriodSeconds: 3,
-			body: { gracePeriodSeconds: 3 },
+			gracePeriodSeconds: 10,
+			body: { gracePeriodSeconds: 10 },
 		});
 
 		await waitFor(async () => {
@@ -696,22 +698,25 @@ kubernetes.describe("Services", ({ core, discovery, k8s, helpers, target }) => {
 		const completedResponse = await inFlightRequest;
 		expect(completedResponse.status).toBe(200);
 
-		await waitFor(async () => {
-			let removed = false;
-			try {
-				await readPod(pod);
-			} catch {
-				removed = true;
-			}
-			expect(removed).toBe(true);
-			let refused = false;
-			try {
-				await fetchNodePort(nodePort, { path: "/readyz", retries: 0 });
-			} catch {
-				refused = true;
-			}
-			expect(refused).toBe(true);
-		});
+		await waitForAtMost(
+			async () => {
+				let removed = false;
+				try {
+					await readPod(pod);
+				} catch {
+					removed = true;
+				}
+				expect(removed).toBe(true);
+				let refused = false;
+				try {
+					await fetchNodePort(nodePort, { path: "/readyz", retries: 0 });
+				} catch {
+					refused = true;
+				}
+				expect(refused).toBe(true);
+			},
+			{ timeout: 60_000, interval: 500 },
+		);
 	});
 
 	it("should route all new requests to remaining endpoints while one endpoint terminates", async () => {

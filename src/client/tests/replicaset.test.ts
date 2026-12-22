@@ -10,7 +10,7 @@ const podImage = "registry.k8s.io/pause:3.10";
 const agnhostImage = "registry.k8s.io/e2e-test-images/agnhost:2.40";
 
 kubernetes.describe("ReplicaSets", ({ apps, core, k8s, kubeConfig, helpers }) => {
-	const { getTestNamespace, waitFor } = helpers;
+	const { getTestNamespace, replacePod, waitFor } = helpers;
 	const mergePatchOptions = k8s.setHeaderOptions("Content-Type", k8s.PatchStrategy.MergePatch);
 
 	async function createReplicaSet(
@@ -642,11 +642,10 @@ kubernetes.describe("ReplicaSets", ({ apps, core, k8s, kubeConfig, helpers }) =>
 		});
 
 		const pod = await core.readNamespacedPod({ namespace, name: podName });
-		pod.metadata ??= {};
-		pod.metadata.labels = {
-			app: "released",
-		};
-		await core.replaceNamespacedPod({ namespace, name: podName, body: pod });
+		await replacePod(pod, (current) => {
+			current.metadata ??= {};
+			current.metadata.labels = { app: "released" };
+		});
 
 		await waitFor(async () => {
 			const released = await core.readNamespacedPod({ namespace, name: podName });
