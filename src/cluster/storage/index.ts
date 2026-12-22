@@ -5,6 +5,7 @@ export * from "./pod.js";
 export * from "./ingress.js";
 export * from "./ingressclass.js";
 export * from "./job.js";
+export * from "./poddisruptionbudget.js";
 export * from "./lease.js";
 export * from "./namespace.js";
 export * from "./service.js";

@@ -9,6 +9,7 @@ const dateKeys = new Set([
 	"renewTime",
 	"timeAdded",
 	"lastProbeTime",
+	"startTime",
 	"completionTime",
 ]);
 

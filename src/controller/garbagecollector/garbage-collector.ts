@@ -508,6 +508,9 @@ export class GarbageCollector {
 			if (item.apiVersion === "batch/v1" && item.kind === "Job") {
 				return [await this.api.batchv1.readNamespacedJob(item), undefined];
 			}
+			if (item.apiVersion === "policy/v1" && item.kind === "PodDisruptionBudget") {
+				return [await this.api.policyv1.readNamespacedPodDisruptionBudget(item), undefined];
+			}
 			if (item.apiVersion === "coordination.k8s.io/v1" && item.kind === "Lease") {
 				return [await this.api.coordinationv1.readNamespacedLease(item), undefined];
 			}
@@ -718,6 +721,14 @@ export class GarbageCollector {
 				);
 				this.dependencyGraphBuilder.cacheObject(job);
 				return [job, undefined];
+			}
+			if (identity.apiVersion === "policy/v1" && identity.kind === "PodDisruptionBudget") {
+				const podDisruptionBudget = await this.api.policyv1.patchNamespacedPodDisruptionBudget(
+					{ name: identity.name, namespace: identity.namespace, body },
+					options,
+				);
+				this.dependencyGraphBuilder.cacheObject(podDisruptionBudget);
+				return [podDisruptionBudget, undefined];
 			}
 			if (identity.apiVersion === "coordination.k8s.io/v1" && identity.kind === "Lease") {
 				const lease = await this.api.coordinationv1.patchNamespacedLease(
@@ -974,6 +985,18 @@ export class GarbageCollector {
 					);
 					return;
 				}
+				if (identity.apiVersion === "policy/v1" && identity.kind === "PodDisruptionBudget") {
+					const latest = await this.api.policyv1.readNamespacedPodDisruptionBudget(identity);
+					mutate(latest);
+					this.dependencyGraphBuilder.cacheObject(
+						await this.api.policyv1.replaceNamespacedPodDisruptionBudget({
+							name: identity.name,
+							namespace: identity.namespace,
+							body: latest,
+						}),
+					);
+					return;
+				}
 				if (identity.apiVersion === "coordination.k8s.io/v1" && identity.kind === "Lease") {
 					const latest = await this.api.coordinationv1.readNamespacedLease(identity);
 					mutate(latest);
@@ -1200,6 +1223,15 @@ export class GarbageCollector {
 				});
 				return undefined;
 			}
+			if (identity.apiVersion === "policy/v1" && identity.kind === "PodDisruptionBudget") {
+				await this.api.policyv1.deleteNamespacedPodDisruptionBudget({
+					name: identity.name,
+					namespace: identity.namespace,
+					propagationPolicy,
+					body,
+				});
+				return undefined;
+			}
 			if (identity.apiVersion === "coordination.k8s.io/v1" && identity.kind === "Lease") {
 				await this.api.coordinationv1.deleteNamespacedLease({
 					name: identity.name,
@@ -1337,6 +1369,9 @@ function resourceIsNamespaced(reference: k8s.V1OwnerReference): boolean {
 		return false;
 	}
 	if (reference.apiVersion === "batch/v1" && reference.kind === "Job") {
+		return true;
+	}
+	if (reference.apiVersion === "policy/v1" && reference.kind === "PodDisruptionBudget") {
 		return true;
 	}
 	if (reference.apiVersion === "coordination.k8s.io/v1" && reference.kind === "Lease") {

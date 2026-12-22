@@ -5,6 +5,7 @@ import {
 	CoreV1Api as CoreV1ApiImpl,
 	DiscoveryV1Api as DiscoveryV1ApiImpl,
 	BatchV1Api as BatchV1ApiImpl,
+	PolicyV1Api as PolicyV1ApiImpl,
 	CoordinationV1Api as CoordinationV1ApiImpl,
 	NetworkingV1Api as NetworkingV1ApiImpl,
 	StorageV1Api as StorageV1ApiImpl,
@@ -14,6 +15,7 @@ import type {
 	CoreV1Api,
 	DiscoveryV1Api,
 	BatchV1Api,
+	PolicyV1Api,
 	CoordinationV1Api,
 	NetworkingV1Api,
 	StorageV1Api,
@@ -35,8 +37,10 @@ import type {
 	V1IngressClassList,
 	V1IngressList,
 	V1Job,
+	V1PodDisruptionBudget,
 	V1Lease,
 	V1JobList,
+	V1PodDisruptionBudgetList,
 	V1LeaseList,
 	V1Namespace,
 	V1NamespaceList,
@@ -96,6 +100,7 @@ export type TestKubeClientObject =
 	| V1Ingress
 	| V1IngressClass
 	| V1Job
+	| V1PodDisruptionBudget
 	| V1Lease
 	| V1Namespace
 	| V1Node
@@ -113,6 +118,7 @@ export type TestKubeClientObject =
 type ClientReactionObjects = {
 	create: {
 		jobs: V1Job;
+		poddisruptionbudgets: V1PodDisruptionBudget;
 		leases: V1Lease;
 		ingresses: V1Ingress;
 		ingressclasses: V1IngressClass;
@@ -136,6 +142,7 @@ type ClientReactionObjects = {
 	};
 	delete: {
 		jobs: V1Status;
+		poddisruptionbudgets: V1Status;
 		leases: V1Status;
 		ingresses: V1Status;
 		ingressclasses: V1Status;
@@ -159,6 +166,7 @@ type ClientReactionObjects = {
 	};
 	get: {
 		jobs: V1Job;
+		poddisruptionbudgets: V1PodDisruptionBudget;
 		leases: V1Lease;
 		ingresses: V1Ingress;
 		ingressclasses: V1IngressClass;
@@ -181,6 +189,7 @@ type ClientReactionObjects = {
 	};
 	list: {
 		jobs: V1JobList;
+		poddisruptionbudgets: V1PodDisruptionBudgetList;
 		leases: V1LeaseList;
 		ingresses: V1IngressList;
 		ingressclasses: V1IngressClassList;
@@ -204,6 +213,7 @@ type ClientReactionObjects = {
 	};
 	patch: {
 		jobs: V1Job;
+		poddisruptionbudgets: V1PodDisruptionBudget;
 		leases: V1Lease;
 		ingresses: V1Ingress;
 		ingressclasses: V1IngressClass;
@@ -224,6 +234,7 @@ type ClientReactionObjects = {
 	};
 	update: {
 		jobs: V1Job;
+		poddisruptionbudgets: V1PodDisruptionBudget;
 		leases: V1Lease;
 		ingresses: V1Ingress;
 		ingressclasses: V1IngressClass;
@@ -268,6 +279,7 @@ export class TestKubeClient implements KubeClient {
 	readonly corev1: CoreV1Api;
 	readonly discoveryv1: DiscoveryV1Api;
 	readonly batchv1: BatchV1Api;
+	readonly policyv1: PolicyV1Api;
 	readonly coordinationv1: CoordinationV1Api;
 	readonly networkingv1: NetworkingV1Api;
 	readonly storagev1: StorageV1Api;
@@ -293,6 +305,10 @@ export class TestKubeClient implements KubeClient {
 		);
 		this.batchv1 = new RecordingBatchV1Api(
 			kubeConfig.makeApiClient(BatchV1ApiImpl),
+			this.handle.bind(this),
+		);
+		this.policyv1 = new RecordingPolicyV1Api(
+			kubeConfig.makeApiClient(PolicyV1ApiImpl),
 			this.handle.bind(this),
 		);
 		this.coordinationv1 = new RecordingCoordinationV1Api(
@@ -524,6 +540,13 @@ async function createTestObject(
 		});
 		return;
 	}
+	if (apiVersion === "policy/v1" && kind === "PodDisruptionBudget") {
+		await client.policyv1.createNamespacedPodDisruptionBudget({
+			namespace: namespacedTestObjectNamespace(object),
+			body: deepClone(object as V1PodDisruptionBudget),
+		});
+		return;
+	}
 	if (apiVersion === "coordination.k8s.io/v1" && kind === "Lease") {
 		await client.coordinationv1.createNamespacedLease({
 			namespace: namespacedTestObjectNamespace(object),
@@ -575,6 +598,7 @@ function testObjectNamespace(object: TestKubeClientObject): string | undefined {
 		case "Event":
 		case "Ingress":
 		case "Job":
+		case "PodDisruptionBudget":
 		case "Lease":
 		case "PersistentVolumeClaim":
 		case "Pod":
@@ -1156,6 +1180,9 @@ class RecordingCoreV1Api implements CoreV1Api {
 			return await this.delegate.deleteNamespacedEvent(request);
 		});
 	};
+
+	createNamespacedPodEviction: CoreV1Api["createNamespacedPodEviction"] = async (request) =>
+		await this.delegate.createNamespacedPodEviction(request);
 
 	deleteNamespacedPod: CoreV1Api["deleteNamespacedPod"] = async (request) => {
 		return await this.handle("delete", "pods", undefined, request, async () => {
@@ -1824,6 +1851,129 @@ class RecordingBatchV1Api implements BatchV1Api {
 			request,
 			async () => await this.delegate.replaceNamespacedJobStatus(request),
 		);
+}
+
+class RecordingPolicyV1Api implements PolicyV1Api {
+	constructor(
+		private readonly delegate: PolicyV1Api,
+		private readonly handle: ClientActionHandler,
+	) {}
+
+	createNamespacedPodDisruptionBudget: PolicyV1Api["createNamespacedPodDisruptionBudget"] = async (
+		request,
+	) =>
+		await this.handle(
+			"create",
+			"poddisruptionbudgets",
+			undefined,
+			request,
+			async () => await this.delegate.createNamespacedPodDisruptionBudget(request),
+		);
+
+	deleteCollectionNamespacedPodDisruptionBudget: PolicyV1Api["deleteCollectionNamespacedPodDisruptionBudget"] =
+		async (request) =>
+			await this.handle(
+				"delete",
+				"poddisruptionbudgets",
+				undefined,
+				request,
+				async () => await this.delegate.deleteCollectionNamespacedPodDisruptionBudget(request),
+			);
+
+	deleteNamespacedPodDisruptionBudget: PolicyV1Api["deleteNamespacedPodDisruptionBudget"] = async (
+		request,
+	) =>
+		await this.handle(
+			"delete",
+			"poddisruptionbudgets",
+			undefined,
+			request,
+			async () => await this.delegate.deleteNamespacedPodDisruptionBudget(request),
+		);
+
+	listNamespacedPodDisruptionBudget: PolicyV1Api["listNamespacedPodDisruptionBudget"] = async (
+		request,
+	) =>
+		await this.handle(
+			"list",
+			"poddisruptionbudgets",
+			undefined,
+			request,
+			async () => await this.delegate.listNamespacedPodDisruptionBudget(request),
+		);
+
+	listPodDisruptionBudgetForAllNamespaces: PolicyV1Api["listPodDisruptionBudgetForAllNamespaces"] =
+		async (request) =>
+			await this.handle(
+				"list",
+				"poddisruptionbudgets",
+				undefined,
+				request,
+				async () => await this.delegate.listPodDisruptionBudgetForAllNamespaces(request),
+			);
+
+	patchNamespacedPodDisruptionBudget: PolicyV1Api["patchNamespacedPodDisruptionBudget"] = async (
+		request,
+		options,
+	) =>
+		await this.handle(
+			"patch",
+			"poddisruptionbudgets",
+			undefined,
+			request,
+			async () => await this.delegate.patchNamespacedPodDisruptionBudget(request, options),
+		);
+
+	patchNamespacedPodDisruptionBudgetStatus: PolicyV1Api["patchNamespacedPodDisruptionBudgetStatus"] =
+		async (request, options) =>
+			await this.handle(
+				"patch",
+				"poddisruptionbudgets",
+				"status",
+				request,
+				async () => await this.delegate.patchNamespacedPodDisruptionBudgetStatus(request, options),
+			);
+
+	readNamespacedPodDisruptionBudget: PolicyV1Api["readNamespacedPodDisruptionBudget"] = async (
+		request,
+	) =>
+		await this.handle(
+			"get",
+			"poddisruptionbudgets",
+			undefined,
+			request,
+			async () => await this.delegate.readNamespacedPodDisruptionBudget(request),
+		);
+
+	readNamespacedPodDisruptionBudgetStatus: PolicyV1Api["readNamespacedPodDisruptionBudgetStatus"] =
+		async (request) =>
+			await this.handle(
+				"get",
+				"poddisruptionbudgets",
+				"status",
+				request,
+				async () => await this.delegate.readNamespacedPodDisruptionBudgetStatus(request),
+			);
+
+	replaceNamespacedPodDisruptionBudget: PolicyV1Api["replaceNamespacedPodDisruptionBudget"] =
+		async (request) =>
+			await this.handle(
+				"update",
+				"poddisruptionbudgets",
+				undefined,
+				request,
+				async () => await this.delegate.replaceNamespacedPodDisruptionBudget(request),
+			);
+
+	replaceNamespacedPodDisruptionBudgetStatus: PolicyV1Api["replaceNamespacedPodDisruptionBudgetStatus"] =
+		async (request) =>
+			await this.handle(
+				"update",
+				"poddisruptionbudgets",
+				"status",
+				request,
+				async () => await this.delegate.replaceNamespacedPodDisruptionBudgetStatus(request),
+			);
 }
 
 class RecordingCoordinationV1Api implements CoordinationV1Api {

@@ -31,6 +31,7 @@ import { Scheduler } from "./images/scheduler.js";
 import { PVController } from "./images/pv-controller.js";
 import { AttachDetachController } from "./images/attach-detach-controller.js";
 import { DaemonSetController } from "./images/daemonset-controller.js";
+import { DisruptionController } from "./images/disruption-controller.js";
 import { JobController } from "./images/job-controller.js";
 import { TTLAfterFinishedController } from "./images/ttl-after-finished-controller.js";
 import { StatefulSetController } from "./images/statefulset-controller.js";
@@ -91,6 +92,7 @@ export interface ClusterInformerResources {
 	ingresses: k8s.V1Ingress;
 	ingressclasses: k8s.V1IngressClass;
 	jobs: k8s.V1Job;
+	poddisruptionbudgets: k8s.V1PodDisruptionBudget;
 	leases: k8s.V1Lease;
 }
 
@@ -192,6 +194,7 @@ type ClusterLifecycleEvent = "pause" | "resume";
 export class KubeClient implements k8s.KubeClient {
 	readonly appsv1: k8s.KubeClient["appsv1"];
 	readonly batchv1: k8s.KubeClient["batchv1"];
+	readonly policyv1: k8s.KubeClient["policyv1"];
 	readonly coordinationv1: k8s.KubeClient["coordinationv1"];
 	readonly corev1: k8s.KubeClient["corev1"];
 	readonly discoveryv1: k8s.KubeClient["discoveryv1"];
@@ -200,6 +203,7 @@ export class KubeClient implements k8s.KubeClient {
 	constructor(readonly kubeConfig: k8s.KubeConfig) {
 		this.appsv1 = this.kubeConfig.makeApiClient(k8s.AppsV1Api);
 		this.batchv1 = this.kubeConfig.makeApiClient(k8s.BatchV1Api);
+		this.policyv1 = this.kubeConfig.makeApiClient(k8s.PolicyV1Api);
 		this.coordinationv1 = this.kubeConfig.makeApiClient(k8s.CoordinationV1Api);
 		this.corev1 = this.kubeConfig.makeApiClient(k8s.CoreV1Api);
 		this.discoveryv1 = this.kubeConfig.makeApiClient(k8s.DiscoveryV1Api);
@@ -327,6 +331,7 @@ export class Cluster extends EventEmitter {
 		this.imageRegistry.register(PVController);
 		this.imageRegistry.register(AttachDetachController);
 		this.imageRegistry.register(DaemonSetController);
+		this.imageRegistry.register(DisruptionController);
 		this.imageRegistry.register(JobController);
 		this.imageRegistry.register(TTLAfterFinishedController);
 		this.imageRegistry.register(StatefulSetController);
@@ -395,6 +400,10 @@ export class Cluster extends EventEmitter {
 		await this.createControlPlanePod(
 			"daemonset-controller",
 			"webernetes/daemonset-controller:latest",
+		);
+		await this.createControlPlanePod(
+			"disruption-controller",
+			"webernetes/disruption-controller:latest",
 		);
 		await this.createControlPlanePod("job-controller", "webernetes/job-controller:latest");
 		await this.createControlPlanePod(
@@ -698,6 +707,11 @@ function clusterResourcePath(resource: ClusterInformerResource, namespace?: stri
 			? `/apis/batch/v1/namespaces/${encodedNamespace}/jobs`
 			: "/apis/batch/v1/jobs";
 	}
+	if (resource === "poddisruptionbudgets") {
+		return encodedNamespace
+			? `/apis/policy/v1/namespaces/${encodedNamespace}/poddisruptionbudgets`
+			: "/apis/policy/v1/poddisruptionbudgets";
+	}
 	if (resource === "leases") {
 		return encodedNamespace
 			? `/apis/coordination.k8s.io/v1/namespaces/${encodedNamespace}/leases`
@@ -866,6 +880,14 @@ async function clusterListResource<TResource extends ClusterInformerResource>(
 						...listOptions,
 					})
 				: await cluster.api.batchv1.listJobForAllNamespaces(listOptions);
+			break;
+		case "poddisruptionbudgets":
+			list = options.namespace
+				? await cluster.api.policyv1.listNamespacedPodDisruptionBudget({
+						namespace: options.namespace,
+						...listOptions,
+					})
+				: await cluster.api.policyv1.listPodDisruptionBudgetForAllNamespaces(listOptions);
 			break;
 		case "leases":
 			list = options.namespace

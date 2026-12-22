@@ -10,6 +10,7 @@ import {
 	IngressClassStore,
 	IngressStore,
 	JobStore,
+	PodDisruptionBudgetStore,
 	LeaseStore,
 	NamespaceStore,
 	NodeStore,
@@ -39,7 +40,7 @@ class AbortError extends Error {
 
 function getNamespaceFromPath(path: string): string | undefined {
 	const match =
-		/^\/(?:api\/v1|apis\/discovery\.k8s\.io\/v1|apis\/apps\/v1|apis\/batch\/v1|apis\/coordination\.k8s\.io\/v1|apis\/networking\.k8s\.io\/v1|apis\/storage\.k8s\.io\/v1)\/namespaces\/([^/]+)/.exec(
+		/^\/(?:api\/v1|apis\/discovery\.k8s\.io\/v1|apis\/apps\/v1|apis\/batch\/v1|apis\/policy\/v1|apis\/coordination\.k8s\.io\/v1|apis\/networking\.k8s\.io\/v1|apis\/storage\.k8s\.io\/v1)\/namespaces\/([^/]+)/.exec(
 			path,
 		);
 	if (!match) {
@@ -54,6 +55,7 @@ function parsePath(path: string): { kind: string; namespace?: string } | undefin
 	path = path.replace(/^\/apis\/discovery\.k8s\.io\/v1/, "");
 	path = path.replace(/^\/apis\/apps\/v1/, "");
 	path = path.replace(/^\/apis\/batch\/v1/, "");
+	path = path.replace(/^\/apis\/policy\/v1/, "");
 	path = path.replace(/^\/apis\/coordination\.k8s\.io\/v1/, "");
 	path = path.replace(/^\/apis\/networking\.k8s\.io\/v1/, "");
 	path = path.replace(/^\/apis\/storage\.k8s\.io\/v1/, "");
@@ -89,6 +91,8 @@ function storeFromKind(kind: string, config: KubeConfig): Store<Storable> {
 			return new IngressClassStore(config.options.ctx, etcd);
 		case "jobs":
 			return new JobStore(config.options.ctx, etcd);
+		case "poddisruptionbudgets":
+			return new PodDisruptionBudgetStore(config.options.ctx, etcd);
 		case "leases":
 			return new LeaseStore(config.options.ctx, etcd);
 		case "nodes":

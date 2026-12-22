@@ -22,6 +22,7 @@ export type ModeledObject =
 	| k8s.V1PersistentVolume
 	| k8s.V1PersistentVolumeClaim
 	| k8s.V1Job
+	| k8s.V1PodDisruptionBudget
 	| k8s.V1Lease
 	| k8s.V1Ingress
 	| k8s.V1IngressClass

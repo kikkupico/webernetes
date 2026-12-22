@@ -8,6 +8,7 @@ import {
 	NodeStore,
 	PersistentVolumeClaimStore,
 	PersistentVolumeStore,
+	PodDisruptionBudgetStore,
 	PodStore,
 	SecretStore,
 	ServiceStore,
@@ -32,6 +33,7 @@ import {
 	V1PersistentVolumeClaim,
 	V1PersistentVolumeClaimList,
 	V1PersistentVolumeList,
+	V1Eviction,
 	V1PodList,
 	V1Secret,
 	V1SecretList,
@@ -98,6 +100,7 @@ import type {
 	CoreV1ApiPatchNamespacedSecretRequest,
 	CoreV1ApiReadNamespacedSecretRequest,
 	CoreV1ApiReplaceNamespacedSecretRequest,
+	CoreV1ApiCreateNamespacedPodEvictionRequest,
 	CoreV1ApiCreatePersistentVolumeRequest,
 	CoreV1ApiDeleteCollectionPersistentVolumeRequest,
 	CoreV1ApiDeletePersistentVolumeRequest,
@@ -123,6 +126,7 @@ import type {
 import { rethrowApiErrors } from "./errors.js";
 import { listResourceVersionOptions, validateDeletePreconditions } from "./resource-version.js";
 import { deleteResource } from "./delete.js";
+import { evictPod } from "./eviction.js";
 
 export interface CoreV1ApiOptions {
 	ctx: context.Context;
@@ -137,6 +141,7 @@ export class CoreV1Api implements CoreV1ApiInterface {
 	private readonly nodes: Store<V1Node>;
 	private readonly events: Store<CoreV1Event>;
 	private readonly pods: PodStore;
+	private readonly podDisruptionBudgets: PodDisruptionBudgetStore;
 	private readonly services: Store<V1Service>;
 	private readonly configMaps: Store<V1ConfigMap>;
 	private readonly secrets: Store<V1Secret>;
@@ -149,6 +154,7 @@ export class CoreV1Api implements CoreV1ApiInterface {
 		this.nodes = new NodeStore(this.ctx, options.etcd);
 		this.events = new EventStore(this.ctx, options.etcd);
 		this.pods = new PodStore(this.ctx, options.etcd);
+		this.podDisruptionBudgets = new PodDisruptionBudgetStore(this.ctx, options.etcd);
 		this.services = new ServiceStore(this.ctx, options.etcd, {
 			serviceCIDR: options.serviceCIDR,
 			nodePortRange: options.nodePortRange,
@@ -465,6 +471,25 @@ export class CoreV1Api implements CoreV1ApiInterface {
 			}
 
 			return service;
+		});
+	}
+
+	public async createNamespacedPodEviction(
+		request: CoreV1ApiCreateNamespacedPodEvictionRequest,
+	): Promise<V1Eviction> {
+		return await rethrowApiErrors(async () => {
+			await evictPod(
+				this.ctx,
+				{ pods: this.pods, podDisruptionBudgets: this.podDisruptionBudgets },
+				request,
+				async (body) =>
+					await this.deleteNamespacedPod({
+						name: request.name,
+						namespace: request.namespace,
+						body,
+					}),
+			);
+			return request.body;
 		});
 	}
 

@@ -13,6 +13,7 @@ import {
 	V1PersistentVolumeClaim,
 	V1PersistentVolumeClaimList,
 	V1PersistentVolumeList,
+	V1Eviction,
 	V1Pod,
 	V1PodList,
 	V1Secret,
@@ -184,6 +185,16 @@ export interface CoreV1ApiReplaceNamespacedPodRequest {
 	dryRun?: string;
 	fieldManager?: string;
 	fieldValidation?: string;
+}
+
+export interface CoreV1ApiCreateNamespacedPodEvictionRequest {
+	name: string;
+	namespace: string;
+	body: V1Eviction;
+	dryRun?: string;
+	fieldManager?: string;
+	fieldValidation?: string;
+	pretty?: string;
 }
 
 export interface CoreV1ApiReplaceNamespacedPodStatusRequest {
@@ -601,6 +612,9 @@ export interface CoreV1Api {
 	createNamespacedPod(request: CoreV1ApiCreateNamespacedPodRequest): Promise<V1Pod>;
 	createNamespacedService(request: CoreV1ApiCreateNamespacedServiceRequest): Promise<V1Service>;
 	deleteNamespacedEvent(request: CoreV1ApiDeleteNamespacedEventRequest): Promise<V1Status>;
+	createNamespacedPodEviction(
+		request: CoreV1ApiCreateNamespacedPodEvictionRequest,
+	): Promise<V1Eviction>;
 	deleteNamespacedPod(request: CoreV1ApiDeleteNamespacedPodRequest): Promise<V1Pod>;
 	deleteNamespacedService(request: CoreV1ApiDeleteNamespacedServiceRequest): Promise<V1Service>;
 	deleteNamespace(request: CoreV1ApiDeleteNamespaceRequest): Promise<V1Status>;

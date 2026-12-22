@@ -1,6 +1,7 @@
 import type {
 	AppsV1Api,
 	BatchV1Api,
+	PolicyV1Api,
 	CoordinationV1Api,
 	CoreV1Api,
 	DiscoveryV1Api,
@@ -77,6 +78,7 @@ export interface KubeConfig {
 export interface KubeClient {
 	appsv1: AppsV1Api;
 	batchv1: BatchV1Api;
+	policyv1: PolicyV1Api;
 	coordinationv1: CoordinationV1Api;
 	corev1: CoreV1Api;
 	discoveryv1: DiscoveryV1Api;
@@ -101,6 +103,7 @@ export interface Informer<T extends KubernetesObject> extends ObjectCache<T> {
 export interface K8s {
 	AppsV1Api: ApiConstructor<AppsV1Api>;
 	BatchV1Api: ApiConstructor<BatchV1Api>;
+	PolicyV1Api: ApiConstructor<PolicyV1Api>;
 	CoordinationV1Api: ApiConstructor<CoordinationV1Api>;
 	CoreV1Api: ApiConstructor<CoreV1Api>;
 	DiscoveryV1Api: ApiConstructor<DiscoveryV1Api>;

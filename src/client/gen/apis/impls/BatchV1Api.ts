@@ -24,6 +24,7 @@ import type {
 	BatchV1ApiReplaceNamespacedJobStatusRequest,
 } from "../types/BatchV1Api.js";
 import { deleteResource } from "./delete.js";
+import { updatePart } from "./status.js";
 import { rethrowApiErrors } from "./errors.js";
 import { listResourceVersionOptions } from "./resource-version.js";
 
@@ -216,25 +217,6 @@ export class BatchV1Api implements BatchV1ApiInterface {
 			});
 		});
 	}
-}
-
-/** The object and its status are written apart: each keeps what the other has. */
-async function updatePart(
-	store: Store<V1Job>,
-	current: V1Job,
-	next: V1Job,
-	statusOnly: boolean,
-): Promise<V1Job> {
-	const name = current.metadata?.name ?? "";
-	if (!statusOnly) {
-		return await store.update(name, { ...next, status: current.status });
-	}
-	const resourceVersion = next.metadata?.resourceVersion;
-	return await store.update(
-		name,
-		{ ...current, metadata: { ...current.metadata, resourceVersion }, status: next.status },
-		{ skipValidateUpdate: true },
-	);
 }
 
 interface ListRequest {

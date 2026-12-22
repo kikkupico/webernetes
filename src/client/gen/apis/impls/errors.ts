@@ -1,4 +1,11 @@
-import { BadRequest, Conflict, Invalid, NotFound, UnsupportedMediaType } from "../../../errors.js";
+import {
+	BadRequest,
+	Conflict,
+	Invalid,
+	NotFound,
+	TooManyRequests,
+	UnsupportedMediaType,
+} from "../../../errors.js";
 import { V1Status } from "../../models/index.js";
 
 export class ApiException<T> extends Error {
@@ -39,6 +46,8 @@ export async function rethrowApiErrors<T>(f: () => Promise<T>): Promise<T> {
 			code = 409;
 		} else if (e instanceof UnsupportedMediaType) {
 			code = 415;
+		} else if (e instanceof TooManyRequests) {
+			code = 429;
 		}
 
 		const status: V1Status = {
@@ -49,6 +58,9 @@ export async function rethrowApiErrors<T>(f: () => Promise<T>): Promise<T> {
 			reason: e.name,
 			code,
 		};
+		if (e instanceof TooManyRequests) {
+			status.details = { causes: [{ reason: e.causeReason, message: e.causeMessage }] };
+		}
 		throw new ApiException<V1Status>(code, status);
 	}
 }

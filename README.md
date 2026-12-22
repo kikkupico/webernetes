@@ -253,6 +253,12 @@ suspending, `Indexed` completion, and `ttlSecondsAfterFinished`. `Pod` failure
 policies, success policies, back-off limits per index and `managedBy` aren't,
 and a `Job` that asks for one is rejected. There are no `CronJob`s yet.
 
+### PodDisruptionBudgets
+
+The Eviction API goes by them, for `Pod`s of `ReplicaSet`s, `Deployment`s and
+`StatefulSet`s, and for `Pod`s without a controller if `minAvailable` is a
+number. As in Kubernetes, deleting a `Pod` doesn't ask any budget.
+
 ## Development
 
 This repo uses [mise](https://mise.jdx.dev/) to pin the toolchain (Node, pnpm,

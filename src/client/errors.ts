@@ -18,6 +18,23 @@ export class UnsupportedMediaType extends Error {
 	name = "UnsupportedMediaType";
 }
 
+/** Try again later. The cause says what there is too little of. */
+export class TooManyRequests extends Error {
+	name = "TooManyRequests";
+
+	constructor(
+		message: string,
+		readonly causeReason: string,
+		readonly causeMessage: string,
+	) {
+		super(message);
+	}
+}
+
+export function isTooManyRequestsError(error: unknown): boolean {
+	return isApiError(error, "TooManyRequests", 429);
+}
+
 export function isNotFoundError(error: unknown): boolean {
 	return isApiError(error, "NotFound", 404);
 }

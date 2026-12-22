@@ -28,6 +28,11 @@ type BatchApplyResource<T, TKind extends string> = Omit<T, "apiVersion" | "kind"
 	kind: TKind;
 };
 
+type PolicyApplyResource<T, TKind extends string> = Omit<T, "apiVersion" | "kind"> & {
+	apiVersion: "policy/v1";
+	kind: TKind;
+};
+
 type StorageApplyResource<T, TKind extends string> = Omit<T, "apiVersion" | "kind"> & {
 	apiVersion: "storage.k8s.io/v1";
 	kind: TKind;
@@ -40,6 +45,7 @@ export type ClusterApplyResource =
 	| AppsApplyResource<k8s.V1DaemonSet, "DaemonSet">
 	| AppsApplyResource<k8s.V1StatefulSet, "StatefulSet">
 	| BatchApplyResource<k8s.V1Job, "Job">
+	| PolicyApplyResource<k8s.V1PodDisruptionBudget, "PodDisruptionBudget">
 	| CoreApplyResource<k8s.V1ConfigMap, "ConfigMap">
 	| CoreApplyResource<k8s.V1Namespace, "Namespace">
 	| CoreApplyResource<k8s.V1Node, "Node">
@@ -180,6 +186,15 @@ async function applyResource(
 			(req) => cluster.api.batchv1.createNamespacedJob(req),
 		);
 	}
+	if (isPodDisruptionBudget(resource)) {
+		return await applyNamespacedResource(
+			cluster,
+			resource,
+			(req) => cluster.api.policyv1.readNamespacedPodDisruptionBudget(req),
+			(req, opts) => cluster.api.policyv1.patchNamespacedPodDisruptionBudget(req, opts),
+			(req) => cluster.api.policyv1.createNamespacedPodDisruptionBudget(req),
+		);
+	}
 	if (isStatefulSet(resource)) {
 		return await applyNamespacedResource(
 			cluster,
@@ -231,6 +246,10 @@ function isDaemonSet(resource: KubernetesObject): resource is k8s.V1DaemonSet {
 
 function isJob(resource: KubernetesObject): resource is k8s.V1Job {
 	return resourceKey(resource) === "batch/v1/Job";
+}
+
+function isPodDisruptionBudget(resource: KubernetesObject): resource is k8s.V1PodDisruptionBudget {
+	return resourceKey(resource) === "policy/v1/PodDisruptionBudget";
 }
 
 function isStatefulSet(resource: KubernetesObject): resource is k8s.V1StatefulSet {
