@@ -519,6 +519,40 @@ kubernetes.describe("Pods", (context) => {
 		});
 	});
 
+	it("should let an exec preStop hook finish before it stops the container", async () => {
+		const pod = await waitForPodReady(
+			await createPod({
+				metadata: { name: "pre-stop-slow-hook-test" },
+				spec: {
+					containers: [
+						{
+							name: "test",
+							image: busyboxImage,
+							command: ["sleep", "3600"],
+							lifecycle: { preStop: { exec: { command: ["sleep", "30"] } } },
+						},
+					],
+				},
+			}),
+		);
+		const name = pod.metadata?.name ?? "";
+		const namespace = pod.metadata?.namespace ?? "";
+		await core.deleteNamespacedPod({ name, namespace, gracePeriodSeconds: 60 });
+		await waitFor(async () => {
+			expect(await eventReasonsFor(pod)).toContain("Killing");
+		});
+		await new Promise((resolve) => setTimeout(resolve, 1500));
+		const stopping = await core.readNamespacedPod({ name, namespace });
+		expect(stopping.status?.containerStatuses?.[0]?.state?.running).toBeDefined();
+		expect(await eventReasonsFor(pod)).not.toContain("FailedPreStopHook");
+		await core.deleteNamespacedPod({
+			name,
+			namespace,
+			gracePeriodSeconds: 0,
+			body: { gracePeriodSeconds: 0 },
+		});
+	});
+
 	it("should report image pull failures and back off retries", async () => {
 		const podName = "image-pull-backoff-test";
 		const image = "registry.k8s.io/webernetes/does-not-exist:404";

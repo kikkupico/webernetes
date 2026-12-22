@@ -423,7 +423,8 @@ export class InProcessRuntimeService
 		if (err || !container) {
 			return [undefined, err];
 		}
-		const timeoutMs = timeoutSeconds === undefined ? undefined : timeoutSeconds * 1000;
+		// As in the CRI's ExecSyncRequest, a timeout of 0 means no limit: lifecycle hooks pass it.
+		const timeoutMs = timeoutSeconds ? timeoutSeconds * 1000 : undefined;
 		try {
 			const process = container.exec(cmd, { timeoutMs });
 			const exitCode = await this.waitForProcess(ctx, process, timeoutMs, cmd);
