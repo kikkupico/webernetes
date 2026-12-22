@@ -3,7 +3,10 @@ import { Invalid, NotFound } from "../../client/errors.js";
 import type * as context from "../../go/context.js";
 import { ErrorList } from "../../apimachinery/pkg/util/validation/field/errors.js";
 import { newPath } from "../../apimachinery/pkg/util/validation/field/path.js";
-import { validateContainerResourceRequirements } from "../../apis/core/validation/validation.js";
+import {
+	validateContainerResourceRequirements,
+	validateInitContainers,
+} from "../../apis/core/validation/validation.js";
 import { setDefaultsPodResources } from "../apis/core/v1/defaults.js";
 import { Etcd } from "../etcd.js";
 import { Store } from "./store.js";
@@ -76,6 +79,13 @@ export class PodStore extends Store<V1Pod> {
 			);
 		}
 		const errs = new ErrorList();
+		errs.push(
+			...validateInitContainers(
+				pod.spec.initContainers ?? [],
+				pod.spec.containers,
+				newPath("spec", "initContainers"),
+			),
+		);
 		for (const [field, containers] of [
 			["initContainers", pod.spec.initContainers],
 			["containers", pod.spec.containers],

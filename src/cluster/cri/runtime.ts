@@ -878,6 +878,10 @@ export class ContainerInstance {
 	}
 
 	async stop(ctx: context.Context, timeoutSeconds = 0): Promise<void> {
+		// Stopping a container that has already finished leaves its status as it was.
+		if (this.state === "Exited") {
+			return;
+		}
 		const process = this.mainProcess;
 		if (process && process.state !== "Exited") {
 			if (timeoutSeconds <= 0) {
@@ -946,6 +950,8 @@ export class ContainerInstance {
 			startedAt: this.startedAtMs,
 			finishedAt: this.finishedAtMs,
 			exitCode: this.lastExitCode,
+			// As containerd says it, in internal/cri/server/container_status.go.
+			reason: this.state !== "Exited" ? undefined : this.lastExitCode === 0 ? "Completed" : "Error",
 			labels: { ...(this.config.labels ?? {}) },
 			annotations: { ...(this.config.annotations ?? {}) },
 			mounts: this.config.mounts ? this.config.mounts.map((m) => ({ ...m })) : undefined,

@@ -2,7 +2,7 @@ import * as k8s from "../../client/index.js";
 import { isNotFoundError } from "../../client/errors.js";
 import { deepEqual } from "../../deep-equal.js";
 import { retryConflicts } from "../../retry.js";
-import { isPodReadyConditionTrue } from "../api/v1/pod/util.js";
+import { isPodReadyConditionTrue, isRestartableInitContainer } from "../api/v1/pod/util.js";
 import type { ProcessContext } from "../cri/index.js";
 import { BaseImage } from "./base.js";
 
@@ -601,7 +601,9 @@ function resolveEndpointPort(
 	}
 	const protocol = servicePort.protocol ?? "TCP";
 	for (const pod of pods) {
-		for (const container of pod.spec?.containers ?? []) {
+		// Models pkg/api/v1/pod/util.go FindPort: a sidecar's port counts too.
+		const sidecars = (pod.spec?.initContainers ?? []).filter(isRestartableInitContainer);
+		for (const container of [...(pod.spec?.containers ?? []), ...sidecars]) {
 			const match = container.ports?.find(
 				(containerPort) =>
 					containerPort.name === targetPort && (containerPort.protocol ?? "TCP") === protocol,

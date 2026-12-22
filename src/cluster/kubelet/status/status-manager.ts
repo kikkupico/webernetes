@@ -18,6 +18,7 @@ import { Channel, select } from "../../../go/channel.js";
 import type { Context } from "../../../go/context.js";
 import { RWMutex } from "../../../go/sync/mutex.js";
 import * as time from "../../../go/time.js";
+import { sortInitContainerStatuses } from "../types/types.js";
 import * as podutil from "../../api/v1/pod/util.js";
 import * as statusutil from "../../util/pod/pod.js";
 import {
@@ -316,9 +317,8 @@ export class StatusManagerImpl implements StatusManager {
 		status: V1PodStatus,
 		containerId: ContainerID,
 	): V1ContainerStatus | undefined {
-		// In real k8s this also searches init containers and returns a bool
-		// indicating whether the status came from an init container or not.
-		return status.containerStatuses?.find(
+		// Upstream also returns whether the status came from an init container.
+		return [...(status.containerStatuses ?? []), ...(status.initContainerStatuses ?? [])].find(
 			(containerStatus) =>
 				parseContainerID(containerStatus.containerID).toString() === containerId.toString(),
 		);
@@ -1003,7 +1003,7 @@ export function normalizeStatus(pod: V1Pod, status: V1PodStatus): V1PodStatus {
 	status.containerStatuses?.sort((left, right) => left.name.localeCompare(right.name));
 
 	normalizeContainerStatuses(status.initContainerStatuses);
-	status.initContainerStatuses?.sort((left, right) => left.name.localeCompare(right.name));
+	sortInitContainerStatuses(pod, status.initContainerStatuses ?? []);
 
 	normalizeContainerStatuses(status.ephemeralContainerStatuses);
 	status.ephemeralContainerStatuses?.sort((left, right) => left.name.localeCompare(right.name));

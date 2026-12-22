@@ -7,6 +7,7 @@ import type { EventRecorder } from "../../../client-go/tools/record/event.js";
 import { getClock } from "../../../clock-context.js";
 import { KeyFnMap } from "../../../collections.js";
 import type { Context } from "../../../go/context.js";
+import { isRestartableInitContainer } from "../../api/v1/pod/util.js";
 import type { ClusterNetwork } from "../../cni/index.js";
 import { parseContainerID, type CommandRunner } from "../container/index.js";
 import type { StatusManager } from "../status/index.js";
@@ -65,8 +66,6 @@ export class ProbeManagerImpl implements ProbeManager {
 
 	// Models kubernetes/pkg/kubelet/prober/prober_manager.go AddPod.
 	addPod(ctx: Context, pod: V1Pod): void {
-		// TODO: if we ever support init containers, we'll need to make
-		// sure to add init containers with restart always to this list.
 		const key = {
 			podUid: pod.metadata?.uid ?? "",
 			// Upstream only sets podUid here. We're setting these other two
@@ -75,7 +74,7 @@ export class ProbeManagerImpl implements ProbeManager {
 			containerName: "",
 			probeType: "startup" as ProbeType,
 		};
-		for (const c of pod.spec?.containers ?? []) {
+		for (const c of probedContainers(pod)) {
 			key.containerName = c.name;
 
 			if (c.startupProbe) {
@@ -129,7 +128,7 @@ export class ProbeManagerImpl implements ProbeManager {
 			containerName: "",
 			probeType: "liveness" as ProbeType,
 		};
-		for (const container of pod.spec?.containers ?? []) {
+		for (const container of probedContainers(pod)) {
 			key.containerName = container.name;
 			for (const probeType of ["liveness", "startup"] as const) {
 				key.probeType = probeType;
@@ -151,7 +150,7 @@ export class ProbeManagerImpl implements ProbeManager {
 			containerName: "",
 			probeType: "readiness" as ProbeType,
 		};
-		for (const container of pod.spec?.containers ?? []) {
+		for (const container of probedContainers(pod)) {
 			key.containerName = container.name;
 			for (const probeType of ["readiness", "liveness", "startup"] as const) {
 				key.probeType = probeType;
@@ -180,38 +179,56 @@ export class ProbeManagerImpl implements ProbeManager {
 			// range variables are copies. TypeScript iterates object references
 			// here, so mutating c updates the status entry in the array.
 			c.started = started;
-
-			if (!started) {
+			this.updateContainerReady(
+				pod,
+				c,
+				pod.spec?.containers.find((container) => container.name === c.name),
+			);
+		}
+		for (const c of podStatus.initContainerStatuses ?? []) {
+			c.started = this.isContainerStarted(pod, c);
+			const initContainer = pod.spec?.initContainers?.find(({ name }) => name === c.name);
+			if (!initContainer) {
 				continue;
 			}
-
-			let ready: boolean;
-			if (!c.state?.running) {
-				ready = false;
-			} else if (this.readinessManager.get(parseContainerID(c.containerID)) === "success") {
-				ready = true;
-			} else {
-				const w = this.getWorker(pod.metadata?.uid ?? "", c.name, "readiness");
-				const exists = w !== undefined;
-				ready = !exists;
-				// Webernetes can disable this upstream behavior so reconciliation does
-				// not change the configured readiness-probe cadence.
-				if (exists && this.manuallyTriggerReadinessProbeOnPodReconcile) {
-					w.triggerManualRun();
-				}
-
-				const containerSpec = pod.spec?.containers.find((container) => container.name === c.name);
-				if (containerSpec) {
-					ready = this.setReadyStateOnKubeletRestart(ready, pod, c, containerSpec);
-				}
+			if (isRestartableInitContainer(initContainer)) {
+				this.updateContainerReady(pod, c, initContainer);
+			} else if (c.state?.terminated?.exitCode === 0) {
+				c.ready = true;
 			}
-			c.ready = ready;
+		}
+	}
+
+	/** The part of UpdatePodStatus that upstream has twice, for containers and for sidecars. */
+	private updateContainerReady(
+		pod: V1Pod,
+		c: V1ContainerStatus,
+		containerSpec: V1Container | undefined,
+	): void {
+		if (!c.started) {
+			return;
 		}
 
-		// Upstream there's a whole extra section here that does an exact copy of
-		// the above but for init containers. I've actually noticed throughout k8s
-		// that this pattern is quite common, making it feel like init containers
-		// were sort of bolted on to k8s in a bit of a hurry.
+		let ready: boolean;
+		if (!c.state?.running) {
+			ready = false;
+		} else if (this.readinessManager.get(parseContainerID(c.containerID)) === "success") {
+			ready = true;
+		} else {
+			const w = this.getWorker(pod.metadata?.uid ?? "", c.name, "readiness");
+			const exists = w !== undefined;
+			ready = !exists;
+			// Webernetes can disable this upstream behavior so reconciliation does
+			// not change the configured readiness-probe cadence.
+			if (exists && this.manuallyTriggerReadinessProbeOnPodReconcile) {
+				w.triggerManualRun();
+			}
+
+			if (containerSpec) {
+				ready = this.setReadyStateOnKubeletRestart(ready, pod, c, containerSpec);
+			}
+		}
+		c.ready = ready;
 	}
 
 	// Models kubernetes/pkg/kubelet/prober/prober_manager.go removeWorker.
@@ -294,6 +311,14 @@ export class ProbeManagerImpl implements ProbeManager {
 	getWorker(podUid: string, containerName: string, probeType: ProbeType): ProbeWorker | undefined {
 		return this.workers.get({ podUid, containerName, probeType });
 	}
+}
+
+// Models kubernetes/pkg/kubelet/prober/prober_manager.go getRestartableInitContainers.
+function probedContainers(pod: V1Pod): V1Container[] {
+	return [
+		...(pod.spec?.containers ?? []),
+		...(pod.spec?.initContainers ?? []).filter(isRestartableInitContainer),
+	];
 }
 
 function probeKeyString(key: ProbeKey): string {

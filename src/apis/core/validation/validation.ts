@@ -7,11 +7,14 @@ import { isQualifiedName } from "../../../apimachinery/pkg/api/validate/content/
 import { nameIsDNSSubdomain } from "../../../apimachinery/pkg/api/validation/generic.js";
 import {
 	ErrorList,
+	duplicate,
+	forbidden,
 	invalid,
+	notSupported,
 	required,
 } from "../../../apimachinery/pkg/util/validation/field/errors.js";
 import type { Path } from "../../../apimachinery/pkg/util/validation/field/path.js";
-import type { V1ResourceRequirements } from "../../../client/index.js";
+import type { V1Container, V1ResourceRequirements } from "../../../client/index.js";
 import { toResourceList } from "../../../component-helpers/resource/helpers.js";
 import {
 	isExtendedResourceName,
@@ -110,6 +113,45 @@ export function validateContainerResourceRequirements(
 			}
 		} else if (!isOvercommitAllowed(resourceName)) {
 			allErrs.push(required(limPath, "Limit must be set for non overcommitable resources"));
+		}
+	}
+	return allErrs;
+}
+
+// Models kubernetes/pkg/apis/core/validation/validation.go validateInitContainers: what
+// it says of init containers alone, beside what holds for every container.
+export function validateInitContainers(
+	initContainers: readonly V1Container[],
+	regularContainers: readonly V1Container[],
+	fldPath: Path,
+): ErrorList {
+	const allErrs = new ErrorList();
+	const allNames = new Set(regularContainers.map((container) => container.name));
+	for (const [i, container] of initContainers.entries()) {
+		const idxPath = fldPath.index(i);
+		if (allNames.has(container.name)) {
+			allErrs.push(duplicate(idxPath.child("name"), container.name));
+		}
+		allNames.add(container.name);
+
+		const { restartPolicy } = container;
+		const supported = ["Always", "Never", "OnFailure"];
+		if (restartPolicy !== undefined && !supported.includes(restartPolicy)) {
+			allErrs.push(notSupported(idxPath.child("restartPolicy"), restartPolicy, supported));
+			continue;
+		}
+		if (restartPolicy === "Always") {
+			continue;
+		}
+		for (const field of ["lifecycle", "livenessProbe", "readinessProbe", "startupProbe"] as const) {
+			if (container[field]) {
+				allErrs.push(
+					forbidden(
+						idxPath.child(field),
+						"may not be set for init containers without restartPolicy=Always",
+					),
+				);
+			}
 		}
 	}
 	return allErrs;

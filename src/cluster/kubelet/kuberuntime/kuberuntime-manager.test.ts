@@ -935,6 +935,172 @@ both.describe("KubeGenericRuntimeManager.computePodActions", ({ ctx }) => {
 	});
 });
 
+// Models kubernetes/pkg/kubelet/kuberuntime/kuberuntime_manager_test.go
+// TestComputePodActionsWithInitContainers and
+// TestComputePodActionsWithRestartableInitContainers.
+both.describe("KubeGenericRuntimeManager.computePodActions init containers", ({ ctx }) => {
+	const [, , m, err] = createTestRuntimeManager(ctx);
+	if (err) {
+		throw err;
+	}
+
+	type State = [state: ContainerStatus["state"], exitCode?: number];
+	const done: State = ["Exited", 0];
+	const failed: State = ["Exited", 1];
+	const running: State = ["Running"];
+
+	/** Init containers i0, i1, … and containers c0, c1; undefined is one never created. */
+	const setup = (
+		inits: Array<State | undefined>,
+		mains: Array<State | undefined>,
+		restartPolicy: string,
+		sidecars: readonly number[],
+	): [V1Pod, PodRuntimeStatus] => {
+		const [pod, status] = makeBasePodAndStatus();
+		const initContainers = inits.map((_, i): V1Container => {
+			const container: V1Container = { name: `i${i}`, image: "busybox" };
+			return sidecars.includes(i) ? { ...container, restartPolicy: "Always" } : container;
+		});
+		const containers = mains.map((_, i): V1Container => ({ name: `c${i}`, image: "busybox" }));
+		pod.spec = { restartPolicy, initContainers, containers };
+		status.containerStatuses = [...initContainers, ...containers].flatMap((container, i) => {
+			const state = [...inits, ...mains][i];
+			return state
+				? [
+						{
+							...containerStatus(container.name, container.name, state[0], container),
+							exitCode: state[1],
+						},
+					]
+				: [];
+		});
+		return [pod, status];
+	};
+	const none = undefined;
+
+	it.each<{
+		name: string;
+		inits: Array<State | undefined>;
+		mains: Array<State | undefined>;
+		policy?: string;
+		sidecars?: number[];
+		initsToStart?: number[];
+		mainsToStart?: number[];
+		kill?: string[];
+		killPod?: boolean;
+	}>([
+		{ name: "nothing yet: start the first", inits: [none, none], mains: [none], initsToStart: [0] },
+		{ name: "first running: wait", inits: [running, none], mains: [none] },
+		{ name: "first done: start the next", inits: [done, none], mains: [none], initsToStart: [1] },
+		{
+			name: "all done: start the rest",
+			inits: [done, done],
+			mains: [none, none],
+			mainsToStart: [0, 1],
+		},
+		{ name: "failed: retry it", inits: [failed, none], mains: [none], initsToStart: [0] },
+		{
+			name: "failed, OnFailure: retry it",
+			inits: [failed],
+			mains: [none],
+			policy: "OnFailure",
+			initsToStart: [0],
+		},
+		{
+			name: "failed, Never: give up",
+			inits: [failed],
+			mains: [none],
+			policy: "Never",
+			killPod: true,
+		},
+		{ name: "created only: start it", inits: [["Created"]], mains: [none], initsToStart: [0] },
+		{
+			name: "unknown: kill and restart it",
+			inits: [["Unknown"]],
+			mains: [none],
+			initsToStart: [0],
+			kill: ["i0"],
+		},
+		{
+			name: "unknown, Never: give up",
+			inits: [["Unknown"]],
+			mains: [none],
+			policy: "Never",
+			killPod: true,
+		},
+		{ name: "initialized: old failures don't matter", inits: [failed], mains: [running] },
+		{ name: "initialized and pruned: nothing to do", inits: [none], mains: [running] },
+		{
+			name: "a sidecar runs: start the next",
+			inits: [running, none],
+			mains: [none],
+			sidecars: [0],
+			initsToStart: [1],
+		},
+		{
+			name: "the last is a running sidecar: start the rest",
+			inits: [done, running],
+			mains: [none],
+			sidecars: [1],
+			mainsToStart: [0],
+		},
+		{
+			name: "a sidecar exits while a later one runs: restart it",
+			inits: [done, running],
+			mains: [none],
+			sidecars: [0],
+			initsToStart: [0],
+		},
+		{
+			name: "sidecars exit beside running containers: restart them in order",
+			inits: [failed, done],
+			mains: [running],
+			sidecars: [0, 1],
+			initsToStart: [0, 1],
+		},
+		{
+			name: "a sidecar is restarted even with Never",
+			inits: [failed],
+			mains: [running],
+			policy: "Never",
+			sidecars: [0],
+			initsToStart: [0],
+		},
+		{
+			name: "containers done, Never: a sidecar does not keep the pod",
+			inits: [running],
+			mains: [done],
+			policy: "Never",
+			sidecars: [0],
+			killPod: true,
+		},
+	])("$name", (test) => {
+		const [pod, status] = setup(
+			test.inits,
+			test.mains,
+			test.policy ?? "Always",
+			test.sidecars ?? [],
+		);
+		const actions = m.computePodActions(ctx, pod, status, false);
+		expect(actions.initContainersToStart).toEqual(test.initsToStart ?? []);
+		expect(actions.containersToStart).toEqual(test.mainsToStart ?? []);
+		expect([...actions.containersToKill].map(([, info]) => info.name)).toEqual(test.kill ?? []);
+		expect(actions.killPod).toBe(test.killPod ?? false);
+	});
+
+	it("starts from the first init container in a new sandbox", () => {
+		const [pod, status] = setup([done, done], [running], "Always", []);
+		status.sandboxStatuses = [];
+		const actions = m.computePodActions(ctx, pod, status, false);
+		expect(actions).toMatchObject({
+			createSandbox: true,
+			killPod: true,
+			initContainersToStart: [0],
+			containersToStart: [],
+		});
+	});
+});
+
 // Models kubernetes/pkg/kubelet/kuberuntime/kuberuntime_manager_test.go TestComputePodActionsForRestartAllContainers.
 both.describe("KubeGenericRuntimeManager.computePodActions restart all containers", ({ ctx }) => {
 	const allContainersRestartingTrue = [
@@ -1808,6 +1974,7 @@ function podActions(actions: Partial<PodActions>): PodActions {
 		createSandbox: actions.createSandbox ?? false,
 		sandboxID: actions.sandboxID ?? "",
 		attempt: actions.attempt ?? 0,
+		initContainersToStart: actions.initContainersToStart ?? [],
 		containersToStart: actions.containersToStart ?? [],
 		containersToKill: actions.containersToKill ?? newContainerToKillMap(),
 		containersToReset: actions.containersToReset ?? [],

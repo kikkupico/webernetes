@@ -2516,7 +2516,7 @@ export class Kubelet implements RuntimeHelper, PodDeletionSafetyProvider {
 			oldPodStatus.containerStatuses ?? [],
 			pod.spec?.containers ?? [],
 			undefined,
-			false,
+			(pod.spec?.initContainers?.length ?? 0) > 0,
 			false,
 			podRestarting,
 		);

@@ -27,7 +27,12 @@ import type {
 	PodSandbox,
 	PodSandboxMetrics,
 } from "../../cri/runtime/v1/api.js";
-import { findMatchingContainerRestartRule } from "../../api/v1/pod/util.js";
+import {
+	containerShouldRestart,
+	findMatchingContainerRestartRule,
+	isRestartableInitContainer,
+} from "../../api/v1/pod/util.js";
+import { hasRestartableInitContainer } from "../types/pod-update.js";
 import {
 	buildContainerID,
 	convertPodStatusToRunningPod,
@@ -89,7 +94,7 @@ import {
 } from "./kuberuntime-container.js";
 import { containerStatusByCreated, getBackoffKey, toKubeRuntimeStatus } from "./helpers.js";
 import { toKubeContainerImageSpec, toRuntimeAPIImageSpec } from "./convert.js";
-import type { TerminationOrdering } from "./kuberuntime-termination-order.js";
+import { TerminationOrdering } from "./kuberuntime-termination-order.js";
 import { determinePodSandboxIPs } from "./kuberuntime-sandbox.js";
 import { convertPodSysctlsVariableToDotsSeparator } from "../sysctl/index.js";
 import {
@@ -440,6 +445,9 @@ export class KubeGenericRuntimeManager implements Runtime, CommandRunner {
 			if (killResult.error()) {
 				return result;
 			}
+			if (podContainerChanges.createSandbox) {
+				await this.removeInitContainers(ctx, pod, podStatus, 0);
+			}
 		} else {
 			for (const [containerID, containerInfo] of podContainerChanges.containersToKill) {
 				const killContainerResult = newSyncResult("KillContainer", containerInfo.name);
@@ -489,6 +497,10 @@ export class KubeGenericRuntimeManager implements Runtime, CommandRunner {
 				}
 			}
 		}
+
+		// Models kuberuntime_container.go pruneInitContainersBeforeStart: of each init
+		// container, the last finished attempt is enough.
+		await this.removeInitContainers(ctx, pod, podStatus, 1);
 
 		if (podContainerChanges.createSandbox) {
 			const createSandboxResult = newSyncResult("CreatePodSandbox", format.pod(pod));
@@ -562,11 +574,19 @@ export class KubeGenericRuntimeManager implements Runtime, CommandRunner {
 			return result;
 		}
 
-		for (const idx of podContainerChanges.containersToStart) {
-			const container = pod.spec?.containers?.[idx];
+		// Init containers come first, in the order of the spec.
+		const initContainers = pod.spec?.initContainers ?? [];
+		const toStart = [
+			...podContainerChanges.initContainersToStart.map((idx) => initContainers[idx]),
+			...podContainerChanges.containersToStart.map((idx) => pod.spec?.containers?.[idx]),
+		];
+		for (const container of toStart) {
 			if (!container) {
 				continue;
 			}
+			// a sidecar that does not start must not hold up the others
+			const skipOnFailure =
+				initContainers.includes(container) && isRestartableInitContainer(container);
 			const startContainerResult = newSyncResult("StartContainer", container.name);
 			result.addSyncResult(startContainerResult);
 			const [isInBackOff, backOffMessage, backOffErr] = await this.doBackOff(
@@ -578,6 +598,9 @@ export class KubeGenericRuntimeManager implements Runtime, CommandRunner {
 			);
 			if (isInBackOff) {
 				startContainerResult.fail(backOffErr ?? new Error(backOffMessage), backOffMessage);
+				if (skipOnFailure) {
+					continue;
+				}
 				return result;
 			}
 			const [message, err] = await this.startContainer(
@@ -594,11 +617,35 @@ export class KubeGenericRuntimeManager implements Runtime, CommandRunner {
 			);
 			if (err) {
 				startContainerResult.fail(err, message || err.message);
+				if (skipOnFailure) {
+					continue;
+				}
 				return result;
 			}
 		}
 
 		return result;
+	}
+
+	/** Removes finished attempts of each init container, except the newest `keep`. */
+	// Models kubernetes/pkg/kubelet/kuberuntime/kuberuntime_container.go
+	// pruneInitContainersBeforeStart (keep 1) and purgeInitContainers (keep 0).
+	private async removeInitContainers(
+		ctx: context.Context,
+		pod: V1Pod,
+		podStatus: PodRuntimeStatus,
+		keep: number,
+	): Promise<void> {
+		for (const container of pod.spec?.initContainers ?? []) {
+			const finished = podStatus.containerStatuses
+				.filter((status) => status.name === container.name)
+				.filter((status) => status.state === "Exited" || status.state === "Unknown")
+				.sort((a, b) => b.createdAt - a.createdAt);
+			for (const status of finished.slice(keep)) {
+				// Upstream logs a failure and leaves the container to garbage collection.
+				await this.removeContainer(ctx, status.id.id, false);
+			}
+		}
 	}
 
 	// Models kubernetes/pkg/kubelet/kuberuntime/kuberuntime_manager.go kubeGenericRuntimeManager.doBackOff.
@@ -719,7 +766,7 @@ export class KubeGenericRuntimeManager implements Runtime, CommandRunner {
 		}
 
 		if (ordering !== undefined && gracePeriod > 0) {
-			gracePeriod -= Math.floor(await ordering.waitForTurn(containerName, gracePeriod));
+			gracePeriod -= Math.floor(await ordering.waitForTurn(ctx, containerName, gracePeriod));
 		}
 
 		if (gracePeriod < minimumGracePeriodInSeconds) {
@@ -813,9 +860,13 @@ export class KubeGenericRuntimeManager implements Runtime, CommandRunner {
 		runningPod: RuntimePod,
 		gracePeriodOverride: number | undefined,
 	): Promise<SyncResult[]> {
-		// Upstream creates termination ordering for restartable init containers.
-		// The simulator does not model init containers yet, so no ordering is needed.
-		let termOrdering: TerminationOrdering | undefined = undefined;
+		let termOrdering: TerminationOrdering | undefined;
+		if (pod && hasRestartableInitContainer(pod)) {
+			termOrdering = new TerminationOrdering(
+				pod,
+				runningPod.containers.map((container) => container.name),
+			);
+		}
 
 		return await Promise.all(
 			runningPod.containers.map(async (container) => {
@@ -1722,13 +1773,17 @@ export class KubeGenericRuntimeManager implements Runtime, CommandRunner {
 			killPod: createPodSandbox,
 			sandboxID,
 			attempt,
+			initContainersToStart: [],
 			containersToStart: [],
 			containersToKill: new KeyFnMap((c) => c.toString()),
 			containersToReset: [],
 		};
 
 		if (restartAllContainers) {
-			const [sourceContainers, targetContainers] = this.getContainersToReset(containers, podStatus);
+			const [sourceContainers, targetContainers] = this.getContainersToReset(
+				[...(pod.spec?.initContainers ?? []), ...containers],
+				podStatus,
+			);
 			changes.containersToReset.push(...targetContainers, ...sourceContainers);
 			return changes;
 		}
@@ -1769,7 +1824,18 @@ export class KubeGenericRuntimeManager implements Runtime, CommandRunner {
 				}
 			}
 
+			// In a new sandbox everything starts from the beginning.
+			if ((pod.spec?.initContainers ?? []).length > 0) {
+				changes.initContainersToStart = [0];
+				return changes;
+			}
 			changes.containersToStart = containersToStart;
+			return changes;
+		}
+
+		const hasInitialized = this.computeInitContainerActions(pod, podStatus, changes);
+		if (changes.killPod || !hasInitialized) {
+			// Initialization failed or is still in progress: the rest has to wait.
 			return changes;
 		}
 
@@ -1832,8 +1898,129 @@ export class KubeGenericRuntimeManager implements Runtime, CommandRunner {
 
 		if (keepCount === 0 && changes.containersToStart.length === 0) {
 			changes.killPod = true;
+			// A sidecar does not keep the pod alive.
+			changes.initContainersToStart = [];
 		}
 		return changes;
+	}
+
+	/**
+	 * Adds what the init containers need to the changes, and returns whether the
+	 * pod is initialized: every regular init container has succeeded, and every
+	 * sidecar has started.
+	 */
+	// Models kubernetes/pkg/kubelet/kuberuntime/kuberuntime_manager.go computeInitContainerActions.
+	private computeInitContainerActions(
+		pod: V1Pod,
+		podStatus: PodRuntimeStatus,
+		changes: PodActions,
+	): boolean {
+		const initContainers = pod.spec?.initContainers ?? [];
+		if (initContainers.length === 0) {
+			return true;
+		}
+
+		// Once a regular container has been created, all init containers have run,
+		// even if the runtime no longer has them.
+		let podHasInitialized = (pod.spec?.containers ?? []).some((container) => {
+			const state = findContainerStatusByName(podStatus, container.name)?.state;
+			return state === "Created" || state === "Running";
+		});
+		let isPreviouslyInitialized = podHasInitialized;
+		const last = initContainers.length - 1;
+
+		// From the last to the first: the first one found with a status is where the
+		// pod has got to. Before it, only sidecars still need looking after.
+		for (const [i, container] of [...initContainers.entries()].reverse()) {
+			const sidecar = isRestartableInitContainer(container);
+			const status = findContainerStatusByName(podStatus, container.name);
+			if (!status) {
+				if (isPreviouslyInitialized && sidecar) {
+					changes.initContainersToStart.push(i);
+				}
+				continue;
+			}
+			if (isPreviouslyInitialized && !sidecar) {
+				continue;
+			}
+			const kill = (message: string, reason?: ContainerKillReason) => {
+				changes.containersToKill.set(status.id, {
+					name: container.name,
+					container,
+					message,
+					reason,
+				});
+			};
+
+			switch (status.state) {
+				case "Created":
+					// Created and started in one step, so the runtime failed to start it.
+					changes.initContainersToStart.push(i);
+					break;
+				case "Running": {
+					if (!sidecar) {
+						break;
+					}
+					if (container.startupProbe) {
+						const startup = this.startupManager.get(status.id);
+						if (startup === "failure") {
+							kill(`Init container ${container.name} failed startup probe`, "StartupProbe");
+							changes.initContainersToStart.push(i);
+						}
+						if (startup !== "success") {
+							break;
+						}
+					}
+					if (i === last) {
+						podHasInitialized = true;
+					} else if (!isPreviouslyInitialized) {
+						changes.initContainersToStart.push(i + 1);
+					}
+					if (containerChanged(container, status)[2]) {
+						kill(`Init container ${container.name} definition changed`);
+						changes.initContainersToStart.push(i);
+					} else if (container.livenessProbe && this.livenessManager.get(status.id) === "failure") {
+						kill(`Init container ${container.name} failed liveness probe`, "LivenessProbe");
+						changes.initContainersToStart.push(i);
+					}
+					break;
+				}
+				case "Exited":
+					if (sidecar) {
+						changes.initContainersToStart.push(i);
+					} else if ((status.exitCode ?? 0) !== 0) {
+						if (!containerShouldRestart(container, pod.spec, status.exitCode ?? 0)) {
+							changes.killPod = true;
+							changes.initContainersToStart = [];
+							return false;
+						}
+						changes.initContainersToStart.push(i);
+					} else if (i === last) {
+						podHasInitialized = true;
+					} else {
+						changes.initContainersToStart.push(i + 1);
+					}
+					break;
+				default:
+					if (!sidecar && !shouldRestartOnFailure(pod)) {
+						changes.killPod = true;
+						changes.initContainersToStart = [];
+						return false;
+					}
+					kill(
+						`Init container is in "${status.state}" state, try killing it before restart`,
+						"Unknown",
+					);
+					changes.initContainersToStart.push(i);
+			}
+			isPreviouslyInitialized = true;
+		}
+
+		if (!isPreviouslyInitialized) {
+			changes.initContainersToStart.push(0);
+		}
+		changes.initContainersToStart.reverse();
+		return podHasInitialized;
 	}
 
 	// Models kubernetes/pkg/kubelet/kuberuntime/kuberuntime_manager.go getContainersToReset.
@@ -1889,6 +2076,7 @@ export interface PodActions {
 	killPod: boolean;
 	sandboxID: string;
 	attempt: number;
+	initContainersToStart: number[];
 	containersToStart: number[];
 	containersToKill: KeyFnMap<ContainerID, ContainerToKillInfo>;
 	containersToReset: ContainerToRemoveInfo[];

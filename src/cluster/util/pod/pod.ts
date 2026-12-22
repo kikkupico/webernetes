@@ -2,6 +2,7 @@
  * SPDX-License-Identifier: Apache-2.0
  * Derived from Kubernetes, translated and modified for Webernetes.
  */
+import { parseStoredObject } from "../../storage/serialization.js";
 import {
 	PatchStrategy,
 	setHeaderOptions,
@@ -42,7 +43,7 @@ export async function patchPodStatus(
 			{
 				namespace,
 				name,
-				body: JSON.parse(patchBytes),
+				body: parseStoredObject(patchBytes),
 			},
 			setHeaderOptions("Content-Type", PatchStrategy.MergePatch),
 		);

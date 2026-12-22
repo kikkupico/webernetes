@@ -199,7 +199,9 @@ function v1EnvVarsToMap(envs: NonNullable<V1Container["env"]>): Map<string, stri
 
 // Models kubernetes/pkg/kubelet/container/helpers.go GetContainerSpec.
 export function getContainerSpec(pod: V1Pod, containerName: string): V1Container | undefined {
-	return pod.spec?.containers?.find((container) => container.name === containerName);
+	return [...(pod.spec?.containers ?? []), ...(pod.spec?.initContainers ?? [])].find(
+		(container) => container.name === containerName,
+	);
 }
 
 // Models kubernetes/pkg/kubelet/container/helpers.go IsHostNetworkPod.
