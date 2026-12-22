@@ -103,6 +103,15 @@ export class NamespaceController extends BaseImage {
 					await ctx.api.discoveryv1.deleteNamespacedEndpointSlice({ name, namespace }),
 			},
 			{
+				list: async (namespace) => (await ctx.api.batchv1.listNamespacedJob({ namespace })).items,
+				delete: async (name, namespace) =>
+					await ctx.api.batchv1.deleteNamespacedJob({
+						name,
+						namespace,
+						propagationPolicy: "Background",
+					}),
+			},
+			{
 				list: async (namespace) =>
 					(await ctx.api.coordinationv1.listNamespacedLease({ namespace })).items,
 				delete: async (name, namespace) =>

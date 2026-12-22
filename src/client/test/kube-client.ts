@@ -4,6 +4,7 @@ import {
 	AppsV1Api as AppsV1ApiImpl,
 	CoreV1Api as CoreV1ApiImpl,
 	DiscoveryV1Api as DiscoveryV1ApiImpl,
+	BatchV1Api as BatchV1ApiImpl,
 	CoordinationV1Api as CoordinationV1ApiImpl,
 	NetworkingV1Api as NetworkingV1ApiImpl,
 	StorageV1Api as StorageV1ApiImpl,
@@ -12,6 +13,7 @@ import type {
 	AppsV1Api,
 	CoreV1Api,
 	DiscoveryV1Api,
+	BatchV1Api,
 	CoordinationV1Api,
 	NetworkingV1Api,
 	StorageV1Api,
@@ -32,7 +34,9 @@ import type {
 	V1IngressClass,
 	V1IngressClassList,
 	V1IngressList,
+	V1Job,
 	V1Lease,
+	V1JobList,
 	V1LeaseList,
 	V1Namespace,
 	V1NamespaceList,
@@ -91,6 +95,7 @@ export type TestKubeClientObject =
 	| V1EndpointSlice
 	| V1Ingress
 	| V1IngressClass
+	| V1Job
 	| V1Lease
 	| V1Namespace
 	| V1Node
@@ -107,6 +112,7 @@ export type TestKubeClientObject =
 
 type ClientReactionObjects = {
 	create: {
+		jobs: V1Job;
 		leases: V1Lease;
 		ingresses: V1Ingress;
 		ingressclasses: V1IngressClass;
@@ -129,6 +135,7 @@ type ClientReactionObjects = {
 		endpointslices: V1EndpointSlice;
 	};
 	delete: {
+		jobs: V1Status;
 		leases: V1Status;
 		ingresses: V1Status;
 		ingressclasses: V1Status;
@@ -151,6 +158,7 @@ type ClientReactionObjects = {
 		endpointslices: V1Status;
 	};
 	get: {
+		jobs: V1Job;
 		leases: V1Lease;
 		ingresses: V1Ingress;
 		ingressclasses: V1IngressClass;
@@ -172,6 +180,7 @@ type ClientReactionObjects = {
 		endpointslices: V1EndpointSlice;
 	};
 	list: {
+		jobs: V1JobList;
 		leases: V1LeaseList;
 		ingresses: V1IngressList;
 		ingressclasses: V1IngressClassList;
@@ -194,6 +203,7 @@ type ClientReactionObjects = {
 		endpointslices: V1EndpointSliceList;
 	};
 	patch: {
+		jobs: V1Job;
 		leases: V1Lease;
 		ingresses: V1Ingress;
 		ingressclasses: V1IngressClass;
@@ -213,6 +223,7 @@ type ClientReactionObjects = {
 		replicasets: V1ReplicaSet | V1Scale;
 	};
 	update: {
+		jobs: V1Job;
 		leases: V1Lease;
 		ingresses: V1Ingress;
 		ingressclasses: V1IngressClass;
@@ -256,6 +267,7 @@ export class TestKubeClient implements KubeClient {
 	readonly appsv1: AppsV1Api;
 	readonly corev1: CoreV1Api;
 	readonly discoveryv1: DiscoveryV1Api;
+	readonly batchv1: BatchV1Api;
 	readonly coordinationv1: CoordinationV1Api;
 	readonly networkingv1: NetworkingV1Api;
 	readonly storagev1: StorageV1Api;
@@ -277,6 +289,10 @@ export class TestKubeClient implements KubeClient {
 		);
 		this.discoveryv1 = new RecordingDiscoveryV1Api(
 			kubeConfig.makeApiClient(DiscoveryV1ApiImpl),
+			this.handle.bind(this),
+		);
+		this.batchv1 = new RecordingBatchV1Api(
+			kubeConfig.makeApiClient(BatchV1ApiImpl),
 			this.handle.bind(this),
 		);
 		this.coordinationv1 = new RecordingCoordinationV1Api(
@@ -501,6 +517,13 @@ async function createTestObject(
 		});
 		return;
 	}
+	if (apiVersion === "batch/v1" && kind === "Job") {
+		await client.batchv1.createNamespacedJob({
+			namespace: namespacedTestObjectNamespace(object),
+			body: deepClone(object as V1Job),
+		});
+		return;
+	}
 	if (apiVersion === "coordination.k8s.io/v1" && kind === "Lease") {
 		await client.coordinationv1.createNamespacedLease({
 			namespace: namespacedTestObjectNamespace(object),
@@ -551,6 +574,7 @@ function testObjectNamespace(object: TestKubeClientObject): string | undefined {
 		case "EndpointSlice":
 		case "Event":
 		case "Ingress":
+		case "Job":
 		case "Lease":
 		case "PersistentVolumeClaim":
 		case "Pod":
@@ -1694,6 +1718,112 @@ class RecordingDiscoveryV1Api implements DiscoveryV1Api {
 			return await this.delegate.replaceNamespacedEndpointSlice(request);
 		});
 	};
+}
+
+class RecordingBatchV1Api implements BatchV1Api {
+	constructor(
+		private readonly delegate: BatchV1Api,
+		private readonly handle: ClientActionHandler,
+	) {}
+
+	createNamespacedJob: BatchV1Api["createNamespacedJob"] = async (request) =>
+		await this.handle(
+			"create",
+			"jobs",
+			undefined,
+			request,
+			async () => await this.delegate.createNamespacedJob(request),
+		);
+
+	deleteCollectionNamespacedJob: BatchV1Api["deleteCollectionNamespacedJob"] = async (request) =>
+		await this.handle(
+			"delete",
+			"jobs",
+			undefined,
+			request,
+			async () => await this.delegate.deleteCollectionNamespacedJob(request),
+		);
+
+	deleteNamespacedJob: BatchV1Api["deleteNamespacedJob"] = async (request) =>
+		await this.handle(
+			"delete",
+			"jobs",
+			undefined,
+			request,
+			async () => await this.delegate.deleteNamespacedJob(request),
+		);
+
+	listNamespacedJob: BatchV1Api["listNamespacedJob"] = async (request) =>
+		await this.handle(
+			"list",
+			"jobs",
+			undefined,
+			request,
+			async () => await this.delegate.listNamespacedJob(request),
+		);
+
+	listJobForAllNamespaces: BatchV1Api["listJobForAllNamespaces"] = async (request) =>
+		await this.handle(
+			"list",
+			"jobs",
+			undefined,
+			request,
+			async () => await this.delegate.listJobForAllNamespaces(request),
+		);
+
+	patchNamespacedJob: BatchV1Api["patchNamespacedJob"] = async (request, options) =>
+		await this.handle(
+			"patch",
+			"jobs",
+			undefined,
+			request,
+			async () => await this.delegate.patchNamespacedJob(request, options),
+		);
+
+	patchNamespacedJobStatus: BatchV1Api["patchNamespacedJobStatus"] = async (request, options) =>
+		await this.handle(
+			"patch",
+			"jobs",
+			"status",
+			request,
+			async () => await this.delegate.patchNamespacedJobStatus(request, options),
+		);
+
+	readNamespacedJob: BatchV1Api["readNamespacedJob"] = async (request) =>
+		await this.handle(
+			"get",
+			"jobs",
+			undefined,
+			request,
+			async () => await this.delegate.readNamespacedJob(request),
+		);
+
+	readNamespacedJobStatus: BatchV1Api["readNamespacedJobStatus"] = async (request) =>
+		await this.handle(
+			"get",
+			"jobs",
+			"status",
+			request,
+			async () => await this.delegate.readNamespacedJobStatus(request),
+		);
+
+	replaceNamespacedJob: BatchV1Api["replaceNamespacedJob"] = async (request) =>
+		await this.handle(
+			"update",
+			"jobs",
+			undefined,
+			request,
+			async () => await this.delegate.replaceNamespacedJob(request),
+		);
+
+	replaceNamespacedJobStatus: BatchV1Api["replaceNamespacedJobStatus"] = async (request) =>
+		await this.handle(
+			"update",
+			"jobs",
+			"status",
+			request,
+			async () => await this.delegate.replaceNamespacedJobStatus(request),
+		);
 }
 
 class RecordingCoordinationV1Api implements CoordinationV1Api {

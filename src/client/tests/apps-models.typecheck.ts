@@ -367,8 +367,30 @@ export type ModelCompatibility = [
 	Assert<IsMutuallyAssignable<Fake.V1IngressSpec, Real.V1IngressSpec>>,
 	Assert<IsMutuallyAssignable<Fake.V1IngressStatus, Real.V1IngressStatus>>,
 	Assert<IsMutuallyAssignable<Fake.V1IngressTLS, Real.V1IngressTLS>>,
+	Assert<IsMutuallyAssignable<Fake.V1Job, Real.V1Job>>,
 	Assert<IsMutuallyAssignable<Fake.V1Lease, Real.V1Lease>>,
+	Assert<IsMutuallyAssignable<Fake.V1JobList, Real.V1JobList>>,
 	Assert<IsMutuallyAssignable<Fake.V1LeaseList, Real.V1LeaseList>>,
+	Assert<IsMutuallyAssignable<Fake.V1JobSpec, Real.V1JobSpec>>,
+	Assert<IsMutuallyAssignable<Fake.V1JobStatus, Real.V1JobStatus>>,
+	Assert<IsMutuallyAssignable<Fake.V1JobCondition, Real.V1JobCondition>>,
+	Assert<IsMutuallyAssignable<Fake.V1UncountedTerminatedPods, Real.V1UncountedTerminatedPods>>,
+	Assert<IsMutuallyAssignable<Fake.V1PodFailurePolicy, Real.V1PodFailurePolicy>>,
+	Assert<
+		IsMutuallyAssignable<
+			Fake.V1PodFailurePolicyOnExitCodesRequirement,
+			Real.V1PodFailurePolicyOnExitCodesRequirement
+		>
+	>,
+	Assert<
+		IsMutuallyAssignable<
+			Fake.V1PodFailurePolicyOnPodConditionsPattern,
+			Real.V1PodFailurePolicyOnPodConditionsPattern
+		>
+	>,
+	Assert<IsMutuallyAssignable<Fake.V1PodFailurePolicyRule, Real.V1PodFailurePolicyRule>>,
+	Assert<IsMutuallyAssignable<Fake.V1SuccessPolicy, Real.V1SuccessPolicy>>,
+	Assert<IsMutuallyAssignable<Fake.V1SuccessPolicyRule, Real.V1SuccessPolicyRule>>,
 	Assert<IsMutuallyAssignable<Fake.V1LeaseSpec, Real.V1LeaseSpec>>,
 	Assert<IsMutuallyAssignable<Fake.V1ServiceBackendPort, Real.V1ServiceBackendPort>>,
 	Assert<IsMutuallyAssignable<Fake.V1StorageClass, Real.V1StorageClass>>,

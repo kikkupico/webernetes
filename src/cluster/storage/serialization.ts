@@ -8,6 +8,8 @@ const dateKeys = new Set([
 	"acquireTime",
 	"renewTime",
 	"timeAdded",
+	"lastProbeTime",
+	"completionTime",
 ]);
 
 export function parseStoredObject<T>(value: string): T {

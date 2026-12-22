@@ -505,6 +505,9 @@ export class GarbageCollector {
 			if (item.apiVersion === "v1" && item.kind === "PersistentVolume") {
 				return [await this.api.corev1.readPersistentVolume({ name: item.name }), undefined];
 			}
+			if (item.apiVersion === "batch/v1" && item.kind === "Job") {
+				return [await this.api.batchv1.readNamespacedJob(item), undefined];
+			}
 			if (item.apiVersion === "coordination.k8s.io/v1" && item.kind === "Lease") {
 				return [await this.api.coordinationv1.readNamespacedLease(item), undefined];
 			}
@@ -707,6 +710,14 @@ export class GarbageCollector {
 				);
 				this.dependencyGraphBuilder.cacheObject(pv);
 				return [pv, undefined];
+			}
+			if (identity.apiVersion === "batch/v1" && identity.kind === "Job") {
+				const job = await this.api.batchv1.patchNamespacedJob(
+					{ name: identity.name, namespace: identity.namespace, body },
+					options,
+				);
+				this.dependencyGraphBuilder.cacheObject(job);
+				return [job, undefined];
 			}
 			if (identity.apiVersion === "coordination.k8s.io/v1" && identity.kind === "Lease") {
 				const lease = await this.api.coordinationv1.patchNamespacedLease(
@@ -951,6 +962,18 @@ export class GarbageCollector {
 					);
 					return;
 				}
+				if (identity.apiVersion === "batch/v1" && identity.kind === "Job") {
+					const latest = await this.api.batchv1.readNamespacedJob(identity);
+					mutate(latest);
+					this.dependencyGraphBuilder.cacheObject(
+						await this.api.batchv1.replaceNamespacedJob({
+							name: identity.name,
+							namespace: identity.namespace,
+							body: latest,
+						}),
+					);
+					return;
+				}
 				if (identity.apiVersion === "coordination.k8s.io/v1" && identity.kind === "Lease") {
 					const latest = await this.api.coordinationv1.readNamespacedLease(identity);
 					mutate(latest);
@@ -1168,6 +1191,15 @@ export class GarbageCollector {
 				});
 				return undefined;
 			}
+			if (identity.apiVersion === "batch/v1" && identity.kind === "Job") {
+				await this.api.batchv1.deleteNamespacedJob({
+					name: identity.name,
+					namespace: identity.namespace,
+					propagationPolicy,
+					body,
+				});
+				return undefined;
+			}
 			if (identity.apiVersion === "coordination.k8s.io/v1" && identity.kind === "Lease") {
 				await this.api.coordinationv1.deleteNamespacedLease({
 					name: identity.name,
@@ -1303,6 +1335,9 @@ function resourceIsNamespaced(reference: k8s.V1OwnerReference): boolean {
 	}
 	if (reference.apiVersion === "v1" && reference.kind === "PersistentVolume") {
 		return false;
+	}
+	if (reference.apiVersion === "batch/v1" && reference.kind === "Job") {
+		return true;
 	}
 	if (reference.apiVersion === "coordination.k8s.io/v1" && reference.kind === "Lease") {
 		return true;

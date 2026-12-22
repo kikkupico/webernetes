@@ -23,6 +23,11 @@ type NetworkingApplyResource<T, TKind extends string> = Omit<T, "apiVersion" | "
 	kind: TKind;
 };
 
+type BatchApplyResource<T, TKind extends string> = Omit<T, "apiVersion" | "kind"> & {
+	apiVersion: "batch/v1";
+	kind: TKind;
+};
+
 type StorageApplyResource<T, TKind extends string> = Omit<T, "apiVersion" | "kind"> & {
 	apiVersion: "storage.k8s.io/v1";
 	kind: TKind;
@@ -34,6 +39,7 @@ export type ClusterApplyResource =
 	| AppsApplyResource<k8s.V1ReplicaSet, "ReplicaSet">
 	| AppsApplyResource<k8s.V1DaemonSet, "DaemonSet">
 	| AppsApplyResource<k8s.V1StatefulSet, "StatefulSet">
+	| BatchApplyResource<k8s.V1Job, "Job">
 	| CoreApplyResource<k8s.V1ConfigMap, "ConfigMap">
 	| CoreApplyResource<k8s.V1Namespace, "Namespace">
 	| CoreApplyResource<k8s.V1Node, "Node">
@@ -165,6 +171,15 @@ async function applyResource(
 			(req) => cluster.api.appsv1.createNamespacedDaemonSet(req),
 		);
 	}
+	if (isJob(resource)) {
+		return await applyNamespacedResource(
+			cluster,
+			resource,
+			(req) => cluster.api.batchv1.readNamespacedJob(req),
+			(req, opts) => cluster.api.batchv1.patchNamespacedJob(req, opts),
+			(req) => cluster.api.batchv1.createNamespacedJob(req),
+		);
+	}
 	if (isStatefulSet(resource)) {
 		return await applyNamespacedResource(
 			cluster,
@@ -212,6 +227,10 @@ function isReplicaSet(resource: KubernetesObject): resource is k8s.V1ReplicaSet 
 
 function isDaemonSet(resource: KubernetesObject): resource is k8s.V1DaemonSet {
 	return resourceKey(resource) === "apps/v1/DaemonSet";
+}
+
+function isJob(resource: KubernetesObject): resource is k8s.V1Job {
+	return resourceKey(resource) === "batch/v1/Job";
 }
 
 function isStatefulSet(resource: KubernetesObject): resource is k8s.V1StatefulSet {

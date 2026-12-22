@@ -246,6 +246,13 @@ Supported, including `RollingUpdate` (with `maxSurge`) and `OnDelete`. As in
 Kubernetes, the controller decides which nodes get a `Pod` and pins each one to
 its node with node affinity, and the scheduler does the binding.
 
+### Jobs
+
+Supported: `completions`, `parallelism`, retries with back-off, deadlines,
+suspending, `Indexed` completion, and `ttlSecondsAfterFinished`. `Pod` failure
+policies, success policies, back-off limits per index and `managedBy` aren't,
+and a `Job` that asks for one is rejected. There are no `CronJob`s yet.
+
 ## Development
 
 This repo uses [mise](https://mise.jdx.dev/) to pin the toolchain (Node, pnpm,

@@ -4,6 +4,7 @@ export * from "./node.js";
 export * from "./pod.js";
 export * from "./ingress.js";
 export * from "./ingressclass.js";
+export * from "./job.js";
 export * from "./lease.js";
 export * from "./namespace.js";
 export * from "./service.js";
