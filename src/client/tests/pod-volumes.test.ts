@@ -229,9 +229,12 @@ kubernetes.describe("Pod volumes", ({ core, helpers }) => {
 				'MountVolume.SetUp failed for volume "v" : references non-existent secret key: b',
 			);
 		});
-		const pod = await readPod(noConfigMap);
-		expect(pod.status?.phase).toBe("Pending");
-		expect(pod.status?.containerStatuses?.[0]?.state?.waiting?.reason).toBe("ContainerCreating");
+		// The kubelet can record the event before it posts the pod's status.
+		await waitFor(async () => {
+			const pod = await readPod(noConfigMap);
+			expect(pod.status?.phase).toBe("Pending");
+			expect(pod.status?.containerStatuses?.[0]?.state?.waiting?.reason).toBe("ContainerCreating");
+		});
 	});
 
 	it("should say which ConfigMap an env var is missing", async () => {
