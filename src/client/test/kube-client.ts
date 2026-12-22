@@ -4,6 +4,7 @@ import {
 	AppsV1Api as AppsV1ApiImpl,
 	CoreV1Api as CoreV1ApiImpl,
 	DiscoveryV1Api as DiscoveryV1ApiImpl,
+	CoordinationV1Api as CoordinationV1ApiImpl,
 	NetworkingV1Api as NetworkingV1ApiImpl,
 	StorageV1Api as StorageV1ApiImpl,
 } from "../gen/apis/impls/index.js";
@@ -11,6 +12,7 @@ import type {
 	AppsV1Api,
 	CoreV1Api,
 	DiscoveryV1Api,
+	CoordinationV1Api,
 	NetworkingV1Api,
 	StorageV1Api,
 } from "../gen/apis/types/index.js";
@@ -30,6 +32,8 @@ import type {
 	V1IngressClass,
 	V1IngressClassList,
 	V1IngressList,
+	V1Lease,
+	V1LeaseList,
 	V1Namespace,
 	V1NamespaceList,
 	V1Node,
@@ -85,6 +89,7 @@ export type TestKubeClientObject =
 	| V1EndpointSlice
 	| V1Ingress
 	| V1IngressClass
+	| V1Lease
 	| V1Namespace
 	| V1Node
 	| V1PersistentVolume
@@ -99,6 +104,7 @@ export type TestKubeClientObject =
 
 type ClientReactionObjects = {
 	create: {
+		leases: V1Lease;
 		ingresses: V1Ingress;
 		ingressclasses: V1IngressClass;
 		events: CoreV1Event;
@@ -119,6 +125,7 @@ type ClientReactionObjects = {
 		endpointslices: V1EndpointSlice;
 	};
 	delete: {
+		leases: V1Status;
 		ingresses: V1Status;
 		ingressclasses: V1Status;
 		events: V1Status;
@@ -139,6 +146,7 @@ type ClientReactionObjects = {
 		endpointslices: V1Status;
 	};
 	get: {
+		leases: V1Lease;
 		ingresses: V1Ingress;
 		ingressclasses: V1IngressClass;
 		events: CoreV1Event;
@@ -159,6 +167,7 @@ type ClientReactionObjects = {
 		endpointslices: V1EndpointSlice;
 	};
 	list: {
+		leases: V1LeaseList;
 		ingresses: V1IngressList;
 		ingressclasses: V1IngressClassList;
 		events: CoreV1EventList;
@@ -179,6 +188,7 @@ type ClientReactionObjects = {
 		endpointslices: V1EndpointSliceList;
 	};
 	patch: {
+		leases: V1Lease;
 		ingresses: V1Ingress;
 		ingressclasses: V1IngressClass;
 		namespaces: V1Namespace;
@@ -197,6 +207,7 @@ type ClientReactionObjects = {
 		replicasets: V1ReplicaSet | V1Scale;
 	};
 	update: {
+		leases: V1Lease;
 		ingresses: V1Ingress;
 		ingressclasses: V1IngressClass;
 		events: CoreV1Event;
@@ -239,6 +250,7 @@ export class TestKubeClient implements KubeClient {
 	readonly appsv1: AppsV1Api;
 	readonly corev1: CoreV1Api;
 	readonly discoveryv1: DiscoveryV1Api;
+	readonly coordinationv1: CoordinationV1Api;
 	readonly networkingv1: NetworkingV1Api;
 	readonly storagev1: StorageV1Api;
 	private readonly actionList: ClientAction[] = [];
@@ -259,6 +271,10 @@ export class TestKubeClient implements KubeClient {
 		);
 		this.discoveryv1 = new RecordingDiscoveryV1Api(
 			kubeConfig.makeApiClient(DiscoveryV1ApiImpl),
+			this.handle.bind(this),
+		);
+		this.coordinationv1 = new RecordingCoordinationV1Api(
+			kubeConfig.makeApiClient(CoordinationV1ApiImpl),
 			this.handle.bind(this),
 		);
 		this.networkingv1 = new RecordingNetworkingV1Api(
@@ -472,6 +488,13 @@ async function createTestObject(
 		});
 		return;
 	}
+	if (apiVersion === "coordination.k8s.io/v1" && kind === "Lease") {
+		await client.coordinationv1.createNamespacedLease({
+			namespace: namespacedTestObjectNamespace(object),
+			body: deepClone(object as V1Lease),
+		});
+		return;
+	}
 	if (apiVersion === "networking.k8s.io/v1" && kind === "Ingress") {
 		await client.networkingv1.createNamespacedIngress({
 			namespace: namespacedTestObjectNamespace(object),
@@ -515,6 +538,7 @@ function testObjectNamespace(object: TestKubeClientObject): string | undefined {
 		case "EndpointSlice":
 		case "Event":
 		case "Ingress":
+		case "Lease":
 		case "PersistentVolumeClaim":
 		case "Pod":
 		case "ReplicaSet":
@@ -1160,6 +1184,24 @@ class RecordingCoreV1Api implements CoreV1Api {
 		});
 	};
 
+	readNodeStatus: CoreV1Api["readNodeStatus"] = async (request) => {
+		return await this.handle("get", "nodes", "status", request, async () => {
+			return await this.delegate.readNodeStatus(request);
+		});
+	};
+
+	patchNodeStatus: CoreV1Api["patchNodeStatus"] = async (request, options) => {
+		return await this.handle("patch", "nodes", "status", request, async () => {
+			return await this.delegate.patchNodeStatus(request, options);
+		});
+	};
+
+	replaceNodeStatus: CoreV1Api["replaceNodeStatus"] = async (request) => {
+		return await this.handle("update", "nodes", "status", request, async () => {
+			return await this.delegate.replaceNodeStatus(request);
+		});
+	};
+
 	replaceNode: CoreV1Api["replaceNode"] = async (request) => {
 		return await this.handle("update", "nodes", undefined, request, async () => {
 			return await this.delegate.replaceNode(request);
@@ -1541,6 +1583,87 @@ class RecordingDiscoveryV1Api implements DiscoveryV1Api {
 			return await this.delegate.replaceNamespacedEndpointSlice(request);
 		});
 	};
+}
+
+class RecordingCoordinationV1Api implements CoordinationV1Api {
+	constructor(
+		private readonly delegate: CoordinationV1Api,
+		private readonly handle: ClientActionHandler,
+	) {}
+
+	createNamespacedLease: CoordinationV1Api["createNamespacedLease"] = async (request) =>
+		await this.handle(
+			"create",
+			"leases",
+			undefined,
+			request,
+			async () => await this.delegate.createNamespacedLease(request),
+		);
+
+	deleteCollectionNamespacedLease: CoordinationV1Api["deleteCollectionNamespacedLease"] = async (
+		request,
+	) =>
+		await this.handle(
+			"delete",
+			"leases",
+			undefined,
+			request,
+			async () => await this.delegate.deleteCollectionNamespacedLease(request),
+		);
+
+	deleteNamespacedLease: CoordinationV1Api["deleteNamespacedLease"] = async (request) =>
+		await this.handle(
+			"delete",
+			"leases",
+			undefined,
+			request,
+			async () => await this.delegate.deleteNamespacedLease(request),
+		);
+
+	listNamespacedLease: CoordinationV1Api["listNamespacedLease"] = async (request) =>
+		await this.handle(
+			"list",
+			"leases",
+			undefined,
+			request,
+			async () => await this.delegate.listNamespacedLease(request),
+		);
+
+	listLeaseForAllNamespaces: CoordinationV1Api["listLeaseForAllNamespaces"] = async (request) =>
+		await this.handle(
+			"list",
+			"leases",
+			undefined,
+			request,
+			async () => await this.delegate.listLeaseForAllNamespaces(request),
+		);
+
+	patchNamespacedLease: CoordinationV1Api["patchNamespacedLease"] = async (request, options) =>
+		await this.handle(
+			"patch",
+			"leases",
+			undefined,
+			request,
+			async () => await this.delegate.patchNamespacedLease(request, options),
+		);
+
+	readNamespacedLease: CoordinationV1Api["readNamespacedLease"] = async (request) =>
+		await this.handle(
+			"get",
+			"leases",
+			undefined,
+			request,
+			async () => await this.delegate.readNamespacedLease(request),
+		);
+
+	replaceNamespacedLease: CoordinationV1Api["replaceNamespacedLease"] = async (request) =>
+		await this.handle(
+			"update",
+			"leases",
+			undefined,
+			request,
+			async () => await this.delegate.replaceNamespacedLease(request),
+		);
 }
 
 class RecordingNetworkingV1Api implements NetworkingV1Api {

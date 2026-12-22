@@ -68,17 +68,20 @@ import type {
 	CoreV1ApiPatchNamespacedPodStatusRequest,
 	CoreV1ApiPatchNamespacedServiceRequest,
 	CoreV1ApiPatchNodeRequest,
+	CoreV1ApiPatchNodeStatusRequest,
 	CoreV1ApiReadNamespacedEventRequest,
 	CoreV1ApiReadNamespacedPodRequest,
 	CoreV1ApiReadNamespacedServiceRequest,
 	CoreV1ApiReadNamespaceRequest,
 	CoreV1ApiReadNodeRequest,
+	CoreV1ApiReadNodeStatusRequest,
 	CoreV1ApiReplaceNamespacedEventRequest,
 	CoreV1ApiReplaceNamespacedPodRequest,
 	CoreV1ApiReplaceNamespacedPodStatusRequest,
 	CoreV1ApiReplaceNamespacedServiceRequest,
 	CoreV1ApiReplaceNamespaceRequest,
 	CoreV1ApiReplaceNodeRequest,
+	CoreV1ApiReplaceNodeStatusRequest,
 	CoreV1ApiCreateNamespacedConfigMapRequest,
 	CoreV1ApiDeleteCollectionNamespacedConfigMapRequest,
 	CoreV1ApiDeleteNamespacedConfigMapRequest,
@@ -672,26 +675,67 @@ export class CoreV1Api implements CoreV1ApiInterface {
 	}
 
 	public async replaceNode(request: CoreV1ApiReplaceNodeRequest): Promise<V1Node> {
-		return await rethrowApiErrors(async () => {
-			request.body.metadata ??= {};
-			request.body.metadata.name = request.name;
-			return await this.nodes.update(request.name, request.body);
+		return await this.replaceNodeKeeping(request, (current, body) => {
+			body.status = current.status;
 		});
 	}
 
+	public async replaceNodeStatus(request: CoreV1ApiReplaceNodeStatusRequest): Promise<V1Node> {
+		return await this.replaceNodeKeeping(request, keepNodeSpec);
+	}
+
+	public async readNodeStatus(request: CoreV1ApiReadNodeStatusRequest): Promise<V1Node> {
+		return await this.readNode(request);
+	}
+
 	public async patchNode(request: CoreV1ApiPatchNodeRequest, options?: unknown): Promise<V1Node> {
+		return await this.patchNodeKeeping(request, options, (current, body) => {
+			body.status = current.status;
+		});
+	}
+
+	public async patchNodeStatus(
+		request: CoreV1ApiPatchNodeStatusRequest,
+		options?: unknown,
+	): Promise<V1Node> {
+		return await this.patchNodeKeeping(request, options, keepNodeSpec);
+	}
+
+	private async replaceNodeKeeping(
+		request: CoreV1ApiReplaceNodeRequest,
+		keep: (current: V1Node, body: V1Node) => void,
+	): Promise<V1Node> {
+		return await rethrowApiErrors(async () => {
+			const replace = async () => {
+				const current = await this.readNode(request);
+				const body = deepClone(request.body);
+				body.metadata ??= {};
+				body.metadata.name = request.name;
+				keep(current, body);
+				return await this.nodes.update(request.name, body);
+			};
+			if (request.body.metadata?.resourceVersion) {
+				return await replace();
+			}
+			return await retryConflicts(this.ctx, replace);
+		});
+	}
+
+	private async patchNodeKeeping(
+		request: CoreV1ApiPatchNodeRequest,
+		options: unknown,
+		keep: (current: V1Node, body: V1Node) => void,
+	): Promise<V1Node> {
 		return await rethrowApiErrors(async () => {
 			validateMergePatchContentType(options);
 			return await retryConflicts(this.ctx, async () => {
-				const node = await this.nodes.get(request.name);
-				if (!node) {
-					throw new NotFound(`Node "${request.name}" not found`);
-				}
+				const node = await this.readNode(request);
 				validatePatchName(request.body, request.name);
 
 				const patched = mergePatch(node, request.body);
 				patched.metadata ??= {};
 				patched.metadata.name = request.name;
+				keep(node, patched);
 				return await this.nodes.update(request.name, patched);
 			});
 		});
@@ -1317,4 +1361,9 @@ function podDeletionGracePeriodSeconds(
 		pod?.spec?.terminationGracePeriodSeconds ??
 		30
 	);
+}
+
+/** A write to the status subresource changes nothing else. */
+function keepNodeSpec(current: V1Node, body: V1Node): void {
+	body.spec = current.spec;
 }

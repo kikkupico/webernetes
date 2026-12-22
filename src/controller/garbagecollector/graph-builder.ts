@@ -71,6 +71,7 @@ export class GraphBuilder {
 	private secretInformer: k8s.Informer<k8s.V1Secret> | undefined;
 	private pvInformer: k8s.Informer<k8s.V1PersistentVolume> | undefined;
 	private pvcInformer: k8s.Informer<k8s.V1PersistentVolumeClaim> | undefined;
+	private leaseInformer: k8s.Informer<k8s.V1Lease> | undefined;
 	private ingressInformer: k8s.Informer<k8s.V1Ingress> | undefined;
 	private ingressClassInformer: k8s.Informer<k8s.V1IngressClass> | undefined;
 	private storageClassInformer: k8s.Informer<k8s.V1StorageClass> | undefined;
@@ -87,6 +88,7 @@ export class GraphBuilder {
 	private readonly secrets = new Map<string, k8s.V1Secret>();
 	private readonly pvs = new Map<string, k8s.V1PersistentVolume>();
 	private readonly pvcs = new Map<string, k8s.V1PersistentVolumeClaim>();
+	private readonly leases = new Map<string, k8s.V1Lease>();
 	private readonly ingresses = new Map<string, k8s.V1Ingress>();
 	private readonly ingressClasses = new Map<string, k8s.V1IngressClass>();
 	private readonly storageClasses = new Map<string, k8s.V1StorageClass>();
@@ -146,6 +148,7 @@ export class GraphBuilder {
 			await this.secretInformer?.stop();
 			await this.pvInformer?.stop();
 			await this.pvcInformer?.stop();
+			await this.leaseInformer?.stop();
 			await this.ingressInformer?.stop();
 			await this.ingressClassInformer?.stop();
 			await this.storageClassInformer?.stop();
@@ -238,6 +241,11 @@ export class GraphBuilder {
 			"/api/v1/persistentvolumeclaims",
 			async () => await this.api.corev1.listPersistentVolumeClaimForAllNamespaces(),
 		);
+		this.leaseInformer = k8s.makeInformer(
+			this.kubeConfig,
+			"/apis/coordination.k8s.io/v1/leases",
+			async () => await this.api.coordinationv1.listLeaseForAllNamespaces(),
+		);
 		this.ingressInformer = k8s.makeInformer(
 			this.kubeConfig,
 			"/apis/networking.k8s.io/v1/ingresses",
@@ -270,6 +278,7 @@ export class GraphBuilder {
 		this.watch(this.secretInformer, this.secrets);
 		this.watch(this.pvInformer, this.pvs);
 		this.watch(this.pvcInformer, this.pvcs);
+		this.watch(this.leaseInformer, this.leases);
 		this.watch(this.ingressInformer, this.ingresses);
 		this.watch(this.ingressClassInformer, this.ingressClasses);
 		this.watch(this.storageClassInformer, this.storageClasses);
@@ -287,6 +296,7 @@ export class GraphBuilder {
 		await this.secretInformer.start();
 		await this.pvInformer.start();
 		await this.pvcInformer.start();
+		await this.leaseInformer.start();
 		await this.ingressInformer.start();
 		await this.ingressClassInformer.start();
 		await this.storageClassInformer.start();
@@ -329,6 +339,7 @@ export class GraphBuilder {
 			...this.secrets.values(),
 			...this.pvs.values(),
 			...this.pvcs.values(),
+			...this.leases.values(),
 			...this.ingresses.values(),
 			...this.ingressClasses.values(),
 			...this.storageClasses.values(),
@@ -373,6 +384,9 @@ export class GraphBuilder {
 		}
 		if (apiVersion === "v1" && kind === "PersistentVolume") {
 			return this.pvs.get(key);
+		}
+		if (apiVersion === "coordination.k8s.io/v1" && kind === "Lease") {
+			return this.leases.get(key);
 		}
 		if (apiVersion === "networking.k8s.io/v1" && kind === "Ingress") {
 			return this.ingresses.get(key);
@@ -439,6 +453,10 @@ export class GraphBuilder {
 		}
 		if (identity.apiVersion === "v1" && identity.kind === "PersistentVolume") {
 			this.pvs.set(key, object as k8s.V1PersistentVolume);
+			return;
+		}
+		if (identity.apiVersion === "coordination.k8s.io/v1" && identity.kind === "Lease") {
+			this.leases.set(key, object as k8s.V1Lease);
 			return;
 		}
 		if (identity.apiVersion === "networking.k8s.io/v1" && identity.kind === "Ingress") {

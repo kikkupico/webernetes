@@ -2,7 +2,7 @@
 import { expect, it } from "vitest";
 import { CIDR } from "../../net.js";
 import { kubernetes, simulator } from "../../test/harnesses/kubernetes.js";
-import { apiErrorCode, apiStatusMessage } from "../../test/harnesses/helpers.js";
+import { isMadeByATest, apiErrorCode, apiStatusMessage } from "../../test/harnesses/helpers.js";
 import { expectRecentCreationTimestamp, expectResourceUid } from "./assertions.js";
 
 kubernetes.describe("Pods", (context) => {
@@ -1506,7 +1506,7 @@ kubernetes.describe("Pods", (context) => {
 	it("should allocate pod IPs from the scheduled node pod CIDR", async () => {
 		const namespace = await getTestNamespace();
 		const nodes = (await core.listNode()).items.filter((node) =>
-			Boolean(node.metadata?.name && node.spec?.podCIDR),
+			Boolean(node.metadata?.name && node.spec?.podCIDR && !isMadeByATest(node)),
 		);
 		expect(nodes.length).toBeGreaterThan(0);
 

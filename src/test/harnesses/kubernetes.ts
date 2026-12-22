@@ -4,6 +4,7 @@ import type {
 	AppsV1Api,
 	CoreV1Api,
 	DiscoveryV1Api,
+	CoordinationV1Api,
 	NetworkingV1Api,
 	StorageV1Api,
 } from "../../client/gen/apis/types/index.js";
@@ -18,6 +19,7 @@ export interface KubernetesTestContext {
 	apps: AppsV1Api;
 	core: CoreV1Api;
 	discovery: DiscoveryV1Api;
+	coordination: CoordinationV1Api;
 	networking: NetworkingV1Api;
 	storage: StorageV1Api;
 	helpers: KubernetesHelpers;

@@ -1,4 +1,14 @@
-const dateKeys = new Set(["creationTimestamp", "eventTime", "firstTimestamp", "lastTimestamp"]);
+const dateKeys = new Set([
+	"creationTimestamp",
+	"eventTime",
+	"firstTimestamp",
+	"lastTimestamp",
+	"lastHeartbeatTime",
+	"lastTransitionTime",
+	"acquireTime",
+	"renewTime",
+	"timeAdded",
+]);
 
 export function parseStoredObject<T>(value: string): T {
 	return JSON.parse(value, (key, parsed) => {

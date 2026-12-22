@@ -308,6 +308,11 @@ export interface CoreV1ApiReadNodeRequest {
 	pretty?: string;
 }
 
+export interface CoreV1ApiReadNodeStatusRequest {
+	name: string;
+	pretty?: string;
+}
+
 export interface CoreV1ApiPatchNamespaceRequest {
 	name: string;
 	body: unknown;
@@ -328,6 +333,16 @@ export interface CoreV1ApiPatchNodeRequest {
 	force?: boolean;
 }
 
+export interface CoreV1ApiPatchNodeStatusRequest {
+	name: string;
+	body: unknown;
+	pretty?: string;
+	dryRun?: string;
+	fieldManager?: string;
+	fieldValidation?: string;
+	force?: boolean;
+}
+
 export interface CoreV1ApiReplaceNamespaceRequest {
 	name: string;
 	body: V1Namespace;
@@ -338,6 +353,15 @@ export interface CoreV1ApiReplaceNamespaceRequest {
 }
 
 export interface CoreV1ApiReplaceNodeRequest {
+	name: string;
+	body: V1Node;
+	pretty?: string;
+	dryRun?: string;
+	fieldManager?: string;
+	fieldValidation?: string;
+}
+
+export interface CoreV1ApiReplaceNodeStatusRequest {
 	name: string;
 	body: V1Node;
 	pretty?: string;
@@ -598,8 +622,10 @@ export interface CoreV1Api {
 	readNamespacedService(request: CoreV1ApiReadNamespacedServiceRequest): Promise<V1Service>;
 	readNamespace(request: CoreV1ApiReadNamespaceRequest): Promise<V1Namespace>;
 	readNode(request: CoreV1ApiReadNodeRequest): Promise<V1Node>;
+	readNodeStatus(request: CoreV1ApiReadNodeStatusRequest): Promise<V1Node>;
 	patchNamespace(request: CoreV1ApiPatchNamespaceRequest, options?: unknown): Promise<V1Namespace>;
 	patchNode(request: CoreV1ApiPatchNodeRequest, options?: unknown): Promise<V1Node>;
+	patchNodeStatus(request: CoreV1ApiPatchNodeStatusRequest, options?: unknown): Promise<V1Node>;
 	patchNamespacedPod(
 		request: CoreV1ApiPatchNamespacedPodRequest,
 		options?: unknown,
@@ -618,6 +644,7 @@ export interface CoreV1Api {
 	replaceNamespacedService(request: CoreV1ApiReplaceNamespacedServiceRequest): Promise<V1Service>;
 	replaceNamespace(request: CoreV1ApiReplaceNamespaceRequest): Promise<V1Namespace>;
 	replaceNode(request: CoreV1ApiReplaceNodeRequest): Promise<V1Node>;
+	replaceNodeStatus(request: CoreV1ApiReplaceNodeStatusRequest): Promise<V1Node>;
 
 	createNamespacedConfigMap(
 		request: CoreV1ApiCreateNamespacedConfigMapRequest,

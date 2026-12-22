@@ -4,6 +4,7 @@ import { retryConflicts } from "../../retry.js";
 import type { EventRecorder } from "../../client-go/tools/record/event.js";
 import { EventRecorderImpl } from "../events.js";
 import type { ProcessContext } from "../cri/index.js";
+import { toleratesTaint } from "../../util/taints/taints.js";
 import { BaseImage } from "./base.js";
 import { fits } from "../scheduler/plugins/noderesources/fit.js";
 import { Mutex } from "../../go/sync/mutex.js";
@@ -22,25 +23,6 @@ function podKey(pod: V1Pod): string {
 }
 
 type V1Pod = k8s.V1Pod;
-
-// Models staging/src/k8s.io/api/core/v1/toleration.go Toleration.ToleratesTaint.
-function toleratesTaint(toleration: k8s.V1Toleration, taint: k8s.V1Taint): boolean {
-	if (toleration.effect && toleration.effect !== taint.effect) {
-		return false;
-	}
-	if (toleration.key && toleration.key !== taint.key) {
-		return false;
-	}
-	switch (toleration.operator ?? "") {
-		case "":
-		case "Equal":
-			return (toleration.value ?? "") === (taint.value ?? "");
-		case "Exists":
-			return true;
-		default:
-			return false;
-	}
-}
 
 // Models the filter of pkg/scheduler/framework/plugins/tainttoleration: only
 // NoSchedule and NoExecute taints keep a pod off a node.

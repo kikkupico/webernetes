@@ -8,10 +8,13 @@ import {
 	validateInitContainers,
 } from "../../apis/core/validation/validation.js";
 import { setDefaultsPodResources } from "../apis/core/v1/defaults.js";
+import { findCluster } from "../context.js";
 import { Etcd } from "../etcd.js";
 import { Store } from "./store.js";
 
 export class PodStore extends Store<V1Pod> {
+	private readonly defaultTolerationSeconds: number;
+
 	constructor(ctx: context.Context, etcd: Etcd) {
 		super(ctx, etcd, {
 			apiVersion: "v1",
@@ -20,10 +23,12 @@ export class PodStore extends Store<V1Pod> {
 			singularQualifiedResource: "pod",
 			namespaced: true,
 		});
+		this.defaultTolerationSeconds = findCluster(ctx)?.defaultTolerationSeconds ?? 300;
 	}
 
 	protected override async prepareCreate(pod: V1Pod): Promise<void> {
 		setDefaultsPodResources(pod);
+		admitDefaultTolerations(pod, this.defaultTolerationSeconds);
 	}
 
 	protected override async prepareUpdate(pod: V1Pod): Promise<void> {
@@ -128,5 +133,31 @@ export class PodStore extends Store<V1Pod> {
 		pod.spec ??= { containers: [] };
 		pod.spec.nodeName = binding.target.name;
 		return await this.update(name, pod, { skipValidateUpdate: true });
+	}
+}
+
+// Models kubernetes/plugin/pkg/admission/defaulttolerationseconds/admission.go: how long
+// a pod stays bound to a node that is not ready or cannot be reached, unless it says so itself.
+function admitDefaultTolerations(pod: V1Pod, tolerationSeconds: number): void {
+	if (!pod.spec) {
+		return;
+	}
+	const tolerations = pod.spec.tolerations ?? [];
+	const missing = ["node.kubernetes.io/not-ready", "node.kubernetes.io/unreachable"].filter(
+		(key) =>
+			!tolerations.some(
+				(t) => (t.key === key || !t.key) && (t.effect === "NoExecute" || !t.effect),
+			),
+	);
+	if (missing.length > 0) {
+		pod.spec.tolerations = [
+			...tolerations,
+			...missing.map((key) => ({
+				key,
+				operator: "Exists",
+				effect: "NoExecute",
+				tolerationSeconds,
+			})),
+		];
 	}
 }

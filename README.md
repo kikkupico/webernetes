@@ -175,11 +175,10 @@ They can accept environment variables. They get probed.
 
 What's not supported yet:
 
-- Init or ephemeral containers.
+- Ephemeral containers.
 - gRPC probing.
-- Volume mounts.
 - Any sort of affinity rules.
-- Resources.
+- Resource limits. Requests count when a `Pod` is scheduled, and that's all.
 - Probably a lot of other things, but those are the big ones that come to mind.
 
 ### Services
@@ -200,6 +199,19 @@ As a result, the distinction between IP families also isn't really modeled.
 As in Kubernetes, they do nothing by themselves: there is no built-in ingress
 controller. To route by host and path, run a `Pod` that watches them through
 `ctx.api` and forwards requests with `ctx.fetch`. TLS isn't modeled.
+
+### Nodes
+
+Each kubelet reports its node's conditions and renews its `Lease` in
+`kube-node-lease`. If it stops, the node lifecycle controller marks the node
+`Unknown` and taints it, the taint eviction controller evicts the `Pod`s that
+don't tolerate that, and the `Pod` garbage collector clears up after nodes that
+are gone or tainted `node.kubernetes.io/out-of-service`.
+
+They take as long as they do in Kubernetes, which is a while: 50 seconds to
+notice, then 5 minutes before anything is evicted. To speed it up, pass
+`nodeControllerConfiguration` and `defaultTolerationSeconds` to `Cluster`, and
+lower `nodeLeaseDurationSeconds` in `kubeletConfiguration` to match.
 
 ### EndpointSlices
 

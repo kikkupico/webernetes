@@ -67,7 +67,6 @@ export class Server {
 		};
 		this.capacity = { ...DEFAULT_NODE_CAPACITY, ...options.capacity };
 		this.cluster = cluster;
-		const now = cluster.clock.now();
 		this.node = {
 			metadata: {
 				name: this.name,
@@ -84,17 +83,6 @@ export class Server {
 				addresses: [
 					...this.ipAddresses.map((address) => ({ type: "InternalIP", address })),
 					{ type: "Hostname", address: this.name },
-				],
-				// TODO(samwho): Implement proper node readiness reporting.
-				conditions: [
-					{
-						type: "Ready",
-						status: "True",
-						reason: "KubeletReady",
-						message: "kubelet is posting ready status",
-						lastHeartbeatTime: now,
-						lastTransitionTime: now,
-					},
 				],
 			},
 		};
@@ -140,6 +128,11 @@ export class Server {
 		);
 		this.kubelet.runtimeState.setNetworkState(undefined);
 		this.containerRuntime = this.kubelet.containerRuntime;
+	}
+
+	/** Creates the server's Node, as a kubelet does the first time it starts. */
+	async register(ctx: context.Context): Promise<void> {
+		await this.kubelet.registerWithAPIServer(ctx, this.node);
 	}
 
 	async boot(ctx: context.Context) {

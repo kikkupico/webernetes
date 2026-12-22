@@ -41,7 +41,7 @@ kubernetes.describe("Pod init containers", ({ core, helpers }) => {
 	it("should run init containers one at a time, before the containers", async () => {
 		const pod = await createPod(
 			podWith("in-order", {
-				initContainers: [container("one", ["sleep", "1"]), container("after", ["sleep", "1"])],
+				initContainers: [container("one", ["sleep", "3"]), container("after", ["sleep", "3"])],
 			}),
 		);
 		await waitFor(async () => {
@@ -148,7 +148,7 @@ kubernetes.describe("Pod init containers", ({ core, helpers }) => {
 						restartPolicy: "Always",
 						startupProbe: {
 							exec: { command: ["true"] },
-							initialDelaySeconds: 1,
+							initialDelaySeconds: 3,
 							periodSeconds: 1,
 						},
 					}),

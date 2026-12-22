@@ -838,7 +838,7 @@ both.describe(
 						});
 					}
 				};
-				const taint = { key: "node.kubernetes.io/unreachable", effect: "NoSchedule" };
+				const taint = { key: "maintenance", effect: "NoSchedule" };
 				await setTaints([taint]);
 				const containers = [{ name: "app", image: "busybox:latest", command: ["sleep", "3600"] }];
 				await cluster.api.corev1.createNamespacedPod({
@@ -876,7 +876,15 @@ both.describe(
 		});
 
 		it("detaches a volume from a dead node only after the pod is gone and the wait for its unmount is over", async () => {
-			const cluster = new Cluster({ seed: 107, maxWaitForVolumeUnmountMs: 1_500 });
+			const cluster = new Cluster({
+				seed: 107,
+				maxWaitForVolumeUnmountMs: 1_500,
+				kubeletConfiguration: { nodeLeaseDurationSeconds: 2 },
+				nodeControllerConfiguration: {
+					nodeMonitorPeriodMs: 200,
+					nodeMonitorGracePeriodMs: 1_500,
+				},
+			});
 			await cluster.init();
 			try {
 				const usesClaim = (name: string, nodeName: string) => ({
@@ -924,12 +932,10 @@ both.describe(
 
 				// the node dies and is found out (not node-1: the control plane runs there)
 				await cluster.servers.find((s) => s.name === "node-2")?.close();
-				await retryConflicts(cluster.ctx, async () => {
+				await waitFor(async () => {
 					const node = await cluster.api.corev1.readNode({ name: "node-2" });
-					const ready = node.status?.conditions?.find((c) => c.type === "Ready");
-					Object.assign(ready ?? {}, { status: "Unknown" });
-					await cluster.api.corev1.replaceNode({ name: "node-2", body: node });
-				});
+					expect(node.status?.conditions?.find((c) => c.type === "Ready")?.status).toBe("Unknown");
+				}, FAST_WAIT);
 				await cluster.api.corev1.deleteNamespacedPod({ name: "old", namespace: "default" });
 				await cluster.api.corev1.createNamespacedPod(usesClaim("new", "node-3"));
 

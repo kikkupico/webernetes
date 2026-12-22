@@ -4,6 +4,7 @@ import type {
 	V1Container,
 	V1ContainerStatus,
 	V1Namespace,
+	V1Node,
 	V1Pod,
 	V1Service,
 	V1Status,
@@ -512,6 +513,25 @@ async function nameAndNamespace(
 		name,
 		namespace: namespace ?? nameOrResource.metadata?.namespace ?? (await defaultNamespace()),
 	};
+}
+
+/** A node that a test has made, on a cluster that other tests share. It has no kubelet. */
+export function isMadeByATest(node: V1Node): boolean {
+	return !node.status?.nodeInfo?.kubeletVersion;
+}
+
+/**
+ * A FailedScheduling message without the nodes another test has made, on a cluster that
+ * they share: those are tainted, and cordoned at times.
+ */
+export function withoutOtherTestsNodes(message: string): string {
+	const others = /(\d+) node\(s\) (?:had untolerated taint\(s\)|were unschedulable)(?:, )?/g;
+	let total = Number(/^0\/(\d+) /.exec(message)?.[1]);
+	const rest = message.replace(others, (_match, count: string) => {
+		total -= Number(count);
+		return "";
+	});
+	return rest.replace(/^0\/\d+ /, `0/${total} `).replace(/, (?=\. |\.$)/, "");
 }
 
 export function apiErrorCode(error: unknown): number | undefined {

@@ -1,6 +1,11 @@
 import { expect, it } from "vitest";
 import { kubernetes } from "../../test/harnesses/kubernetes.js";
-import { apiErrorCode, apiStatusMessage } from "../../test/harnesses/helpers.js";
+import {
+	withoutOtherTestsNodes,
+	isMadeByATest,
+	apiErrorCode,
+	apiStatusMessage,
+} from "../../test/harnesses/helpers.js";
 import { waitFor } from "../../test/wait.js";
 import type { V1Pod, V1ResourceRequirements } from "../index.js";
 
@@ -29,7 +34,7 @@ kubernetes.describe("Pod resources", ({ core, helpers }) => {
 	const failures = async (pod: V1Pod): Promise<string[]> =>
 		(await eventsFor(pod))
 			.filter((e) => e.reason === "FailedScheduling")
-			.map((e) => e.message ?? "");
+			.map((e) => withoutOtherTestsNodes(e.message ?? ""));
 	const firstNode = async () => {
 		const node = (await core.listNode()).items[0];
 		if (!node?.metadata?.name) {
@@ -161,7 +166,7 @@ kubernetes.describe("Pod resources", ({ core, helpers }) => {
 			["gpu", { limits: { "nvidia.com/gpu": "1" } }, ["Insufficient nvidia.com/gpu"]],
 			["disk", { requests: { "ephemeral-storage": "9000Ti" } }, ["Insufficient ephemeral-storage"]],
 		];
-		const total = (await core.listNode()).items.length;
+		const total = (await core.listNode()).items.filter((node) => !isMadeByATest(node)).length;
 		await getTestNamespace();
 		await Promise.all(
 			cases.map(async ([name, resources, reasons]) => {

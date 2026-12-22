@@ -15,6 +15,12 @@ export interface KubeletConfiguration {
 	maxPerPodContainerCount: number;
 	maxContainerCount: number;
 	nodeStatusMaxImages: number;
+	/** How often the kubelet works out its node's status, and posts it if it changed. */
+	nodeStatusUpdateFrequencyMs: number;
+	/** How often it posts a status that has not changed. */
+	nodeStatusReportFrequencyMs: number;
+	/** How long the node's Lease lasts. The kubelet renews it four times as often. */
+	nodeLeaseDurationSeconds: number;
 	crashLoopBackOff: CrashLoopBackOffConfig;
 	/**
 	 * Webernetes-specific control for syncing pods when annotations are the only

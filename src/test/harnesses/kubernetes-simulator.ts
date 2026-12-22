@@ -44,7 +44,12 @@ export function defineSuite(
 			apply: async (resources) => await cluster.apply(resources),
 		});
 		context.helpers.advanceTime = async (ms: number): Promise<void> => {
-			cluster.clock.step(ms);
+			// A second at a time: what a timer sets off is asynchronous, and has to happen in
+			// between, or the kubelets would seem to have been silent all along.
+			for (let left = ms; left > 0; left -= 1000) {
+				cluster.clock.step(Math.min(left, 1000));
+				await new Promise((resolve) => setTimeout(resolve, 0));
+			}
 		};
 
 		beforeAll(async () => {

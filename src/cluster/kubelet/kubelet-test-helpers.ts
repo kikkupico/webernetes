@@ -516,6 +516,9 @@ export function newTestKubeletWithImageList(
 		crashLoopBackOff: newBackOff(withClock(ctx, fakeClock), 10 * 1000, 300 * 1000),
 		nodeIPs: ["127.0.0.1", "::1"],
 		nodeStatusMaxImages: 50,
+		nodeStatusUpdateFrequencyMs: 10 * 1000,
+		nodeStatusReportFrequencyMs: 5 * 60 * 1000,
+		nodeLeaseDurationSeconds: 40,
 	});
 	kubelet.statusManager = new StatusManagerImpl({
 		ctx: kubeletCtx,

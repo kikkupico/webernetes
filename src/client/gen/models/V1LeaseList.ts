@@ -1,0 +1,13 @@
+/*!
+ * SPDX-License-Identifier: Apache-2.0
+ * Derived from Kubernetes, translated and modified for Webernetes.
+ */
+import type { V1Lease } from "./V1Lease.js";
+import type { V1ListMeta } from "./V1ListMeta.js";
+
+export interface V1LeaseList {
+	apiVersion?: string;
+	items: Array<V1Lease>;
+	kind?: string;
+	metadata?: V1ListMeta;
+}

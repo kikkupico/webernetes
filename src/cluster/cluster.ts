@@ -17,6 +17,12 @@ import { AgnhostImage } from "./images/agnhost.js";
 import { DeploymentController } from "./images/deployment-controller.js";
 import { EndpointSliceController } from "./images/endpointslice-controller.js";
 import { GarbageCollector } from "./images/garbage-collector.js";
+import * as time from "../go/time.js";
+import { isNodeReady } from "../util/node/node.js";
+import { hasTaintKey, taintNodeNotReady } from "../util/taints/taints.js";
+import { NodeLifecycleController } from "./images/node-lifecycle-controller.js";
+import { PodGarbageCollector } from "./images/pod-garbage-collector.js";
+import { TaintEvictionController } from "./images/taint-eviction-controller.js";
 import { NamespaceController } from "./images/namespace-controller.js";
 import { PauseImage, PauseImage39 } from "./images/pause.js";
 import { KubeProxy } from "./images/proxy.js";
@@ -80,6 +86,7 @@ export interface ClusterInformerResources {
 	endpointslices: k8s.V1EndpointSlice;
 	ingresses: k8s.V1Ingress;
 	ingressclasses: k8s.V1IngressClass;
+	leases: k8s.V1Lease;
 }
 
 export type ClusterInformerResource = keyof ClusterInformerResources;
@@ -127,7 +134,44 @@ export interface ClusterOptions {
 	 * Kubernetes' 6 minutes.
 	 */
 	maxWaitForVolumeUnmountMs?: number;
+	/**
+	 * How long a pod stays on a node that is not ready or cannot be reached before it
+	 * is evicted, unless its own tolerations say otherwise. Whole seconds. Defaults to
+	 * Kubernetes' 5 minutes.
+	 */
+	defaultTolerationSeconds?: number;
+	/**
+	 * When the controllers that look after nodes notice things. Unspecified settings
+	 * retain Kubernetes' defaults. The kubelets' own timing, such as how often they
+	 * renew their Leases, is in kubeletConfiguration.
+	 */
+	nodeControllerConfiguration?: Partial<NodeControllerConfiguration>;
 }
+
+/** The kube-controller-manager settings that are about nodes and the pods on them. */
+export interface NodeControllerConfiguration {
+	/** How often the node lifecycle controller looks at every node (--node-monitor-period, 5s). */
+	nodeMonitorPeriodMs: number;
+	/** How long a node may be silent before it is marked Unknown (--node-monitor-grace-period, 50s). */
+	nodeMonitorGracePeriodMs: number;
+	/** The same for a node that has not reported yet (--node-startup-grace-period, 60s). */
+	nodeStartupGracePeriodMs: number;
+	/** How many failed nodes a second have their pods evicted (--node-eviction-rate, 0.1). */
+	nodeEvictionRate: number;
+	/** How often the pod garbage collector runs (20s). */
+	podGCPeriodMs: number;
+	/** How long a node must be missing before the pods bound to it are deleted (40s). */
+	podGCQuarantineMs: number;
+}
+
+const DEFAULT_NODE_CONTROLLER_CONFIGURATION: NodeControllerConfiguration = {
+	nodeMonitorPeriodMs: 5 * 1000,
+	nodeMonitorGracePeriodMs: 50 * 1000,
+	nodeStartupGracePeriodMs: 60 * 1000,
+	nodeEvictionRate: 0.1,
+	podGCPeriodMs: 20 * 1000,
+	podGCQuarantineMs: 40 * 1000,
+};
 
 export type {
 	NetworkHop,
@@ -142,12 +186,14 @@ type ClusterLifecycleEvent = "pause" | "resume";
 
 export class KubeClient implements k8s.KubeClient {
 	readonly appsv1: k8s.KubeClient["appsv1"];
+	readonly coordinationv1: k8s.KubeClient["coordinationv1"];
 	readonly corev1: k8s.KubeClient["corev1"];
 	readonly discoveryv1: k8s.KubeClient["discoveryv1"];
 	readonly networkingv1: k8s.KubeClient["networkingv1"];
 	readonly storagev1: k8s.KubeClient["storagev1"];
 	constructor(readonly kubeConfig: k8s.KubeConfig) {
 		this.appsv1 = this.kubeConfig.makeApiClient(k8s.AppsV1Api);
+		this.coordinationv1 = this.kubeConfig.makeApiClient(k8s.CoordinationV1Api);
 		this.corev1 = this.kubeConfig.makeApiClient(k8s.CoreV1Api);
 		this.discoveryv1 = this.kubeConfig.makeApiClient(k8s.DiscoveryV1Api);
 		this.networkingv1 = this.kubeConfig.makeApiClient(k8s.NetworkingV1Api);
@@ -169,6 +215,8 @@ export class Cluster extends EventEmitter {
 	readonly serviceCIDR: string | undefined;
 	readonly nodePortRange: NodePortRange;
 	readonly maxWaitForVolumeUnmountMs: number;
+	readonly defaultTolerationSeconds: number;
+	readonly nodeControllerConfiguration: NodeControllerConfiguration;
 	readonly dnsServiceIp = "10.96.0.10";
 	readonly ctx: context.Context;
 	private readonly cancelContext: context.CancelFunc;
@@ -188,6 +236,11 @@ export class Cluster extends EventEmitter {
 		this.etcd = new Etcd(this.ctx);
 		this.serviceCIDR = options.serviceCIDR;
 		this.nodePortRange = options.nodePortRange ?? DEFAULT_NODE_PORT_RANGE;
+		this.defaultTolerationSeconds = options.defaultTolerationSeconds ?? 300;
+		this.nodeControllerConfiguration = {
+			...DEFAULT_NODE_CONTROLLER_CONFIGURATION,
+			...options.nodeControllerConfiguration,
+		};
 		this.maxWaitForVolumeUnmountMs = options.maxWaitForVolumeUnmountMs ?? 6 * 60 * 1000;
 		this.kubeConfig = new k8s.KubeConfig({
 			ctx: this.ctx,
@@ -221,6 +274,11 @@ export class Cluster extends EventEmitter {
 			maxPerPodContainerCount: 1,
 			maxContainerCount: -1,
 			nodeStatusMaxImages: 50,
+			nodeStatusUpdateFrequencyMs:
+				options.kubeletConfiguration?.nodeStatusUpdateFrequencyMs ?? 10 * 1000,
+			nodeStatusReportFrequencyMs:
+				options.kubeletConfiguration?.nodeStatusReportFrequencyMs ?? 5 * 60 * 1000,
+			nodeLeaseDurationSeconds: options.kubeletConfiguration?.nodeLeaseDurationSeconds ?? 40,
 			clusterDomain: "cluster.local",
 			crashLoopBackOff: options.kubeletConfiguration?.crashLoopBackOff ?? {},
 			syncOnAnnotationOnlyChanges:
@@ -262,6 +320,9 @@ export class Cluster extends EventEmitter {
 		this.imageRegistry.register(PVController);
 		this.imageRegistry.register(AttachDetachController);
 		this.imageRegistry.register(StatefulSetController);
+		this.imageRegistry.register(NodeLifecycleController);
+		this.imageRegistry.register(TaintEvictionController);
+		this.imageRegistry.register(PodGarbageCollector);
 		this.imageRegistry.register(CoreDNS);
 	}
 
@@ -284,9 +345,14 @@ export class Cluster extends EventEmitter {
 			body: { metadata: { name: "kube-system" } },
 		});
 
+		// The namespace that kubelets renew their nodes' Leases in.
+		await this.api.corev1.createNamespace({
+			body: { metadata: { name: "kube-node-lease" } },
+		});
+
 		// Create Nodes for the initial servers.
 		for (const server of this.servers) {
-			await this.api.corev1.createNode({ body: server.node });
+			await server.register(this.ctx);
 		}
 
 		for (const server of this.servers) {
@@ -320,6 +386,18 @@ export class Cluster extends EventEmitter {
 			"statefulset-controller",
 			"webernetes/statefulset-controller:latest",
 		);
+		await this.createControlPlanePod(
+			"node-lifecycle-controller",
+			"webernetes/node-lifecycle-controller:latest",
+		);
+		await this.createControlPlanePod(
+			"taint-eviction-controller",
+			"webernetes/taint-eviction-controller:latest",
+		);
+		await this.createControlPlanePod(
+			"pod-garbage-collector",
+			"webernetes/pod-garbage-collector:latest",
+		);
 		await this.createControlPlanePod("kube-proxy", "webernetes/kube-proxy:latest");
 		// kube-dns requires a ClusterIP to be set so we have an IP we can use in
 		// each pod's DNS config.
@@ -351,6 +429,18 @@ export class Cluster extends EventEmitter {
 			},
 			[{ containerPort: 53 }],
 		);
+		await this.waitForNodes();
+	}
+
+	/** Until every server's Node is ready and has been cleared for pods. */
+	private async waitForNodes(): Promise<void> {
+		while (!this.ctx.err()) {
+			const { items } = await this.api.corev1.listNode();
+			if (items.every((node) => isNodeReady(node) && !hasTaintKey(node, taintNodeNotReady))) {
+				return;
+			}
+			await time.after(this.ctx, 10).receive();
+		}
 	}
 
 	public async fetch(target: http.FetchInput, init: http.FetchInit = {}): Promise<http.Response> {
@@ -563,6 +653,8 @@ export class Cluster extends EventEmitter {
 					// This is a fairly arbitrary choice.
 					nodeName: this.servers[0].name,
 					containers: [{ name, image, ports }],
+					// As a static pod has: it stays whatever happens to its node.
+					tolerations: [{ operator: "Exists", effect: "NoExecute" }],
 				},
 			},
 		});
@@ -581,6 +673,11 @@ function clusterResourcePath(resource: ClusterInformerResource, namespace?: stri
 		return encodedNamespace
 			? `/apis/networking.k8s.io/v1/namespaces/${encodedNamespace}/ingresses`
 			: "/apis/networking.k8s.io/v1/ingresses";
+	}
+	if (resource === "leases") {
+		return encodedNamespace
+			? `/apis/coordination.k8s.io/v1/namespaces/${encodedNamespace}/leases`
+			: "/apis/coordination.k8s.io/v1/leases";
 	}
 	if (resource === "ingressclasses") {
 		return "/apis/networking.k8s.io/v1/ingressclasses";
@@ -728,6 +825,14 @@ async function clusterListResource<TResource extends ClusterInformerResource>(
 						...listOptions,
 					})
 				: await cluster.api.networkingv1.listIngressForAllNamespaces(listOptions);
+			break;
+		case "leases":
+			list = options.namespace
+				? await cluster.api.coordinationv1.listNamespacedLease({
+						namespace: options.namespace,
+						...listOptions,
+					})
+				: await cluster.api.coordinationv1.listLeaseForAllNamespaces(listOptions);
 			break;
 		case "ingressclasses":
 			list = await cluster.api.networkingv1.listIngressClass(listOptions);

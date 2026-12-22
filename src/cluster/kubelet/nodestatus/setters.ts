@@ -2,7 +2,8 @@
  * SPDX-License-Identifier: Apache-2.0
  * Derived from Kubernetes, translated and modified for Webernetes.
  */
-import type { V1Node, V1NodeDaemonEndpoints } from "../../../client/index.js";
+import { newAggregate } from "../../../apimachinery/pkg/util/errors/errors.js";
+import type { V1Node, V1NodeCondition, V1NodeDaemonEndpoints } from "../../../client/index.js";
 import { newNodeSystemInfo } from "../../../client/index.js";
 import { formatIP, isUnspecifiedIP } from "../../../go/net/index.js";
 import type * as context from "../../../go/context.js";
@@ -238,6 +239,93 @@ export function images(
 		node.status.images = imagesOnNode;
 		return undefined;
 	};
+}
+
+type RecordEventFunc = (eventType: string, event: string) => Promise<void>;
+
+// Models kubernetes/pkg/kubelet/nodestatus/setters.go ReadyCondition.
+export function readyCondition(
+	nowFunc: () => Date,
+	runtimeErrorsFunc: () => Error | undefined,
+	networkErrorsFunc: () => Error | undefined,
+	storageErrorsFunc: () => Error | undefined,
+	recordEventFunc: RecordEventFunc,
+): Setter {
+	return async (_ctx, node) => {
+		const now = nowFunc();
+		const errs = [runtimeErrorsFunc(), networkErrorsFunc(), storageErrorsFunc()].filter(
+			(err) => err !== undefined,
+		);
+		const err = newAggregate(errs);
+		const condition: V1NodeCondition = err
+			? {
+					type: "Ready",
+					status: "False",
+					reason: "KubeletNotReady",
+					message: err.message,
+					lastHeartbeatTime: now,
+				}
+			: {
+					type: "Ready",
+					status: "True",
+					reason: "KubeletReady",
+					message: "kubelet is posting ready status",
+					lastHeartbeatTime: now,
+				};
+
+		node.status ??= {};
+		const existing = node.status.conditions?.find((c) => c.type === "Ready");
+		const changed = existing !== undefined && existing.status !== condition.status;
+		condition.lastTransitionTime =
+			existing?.status === condition.status ? existing.lastTransitionTime : now;
+		setCondition(node, condition);
+		if (changed) {
+			await recordEventFunc("Normal", condition.status === "True" ? "NodeReady" : "NodeNotReady");
+		}
+		return undefined;
+	};
+}
+
+// Models the MemoryPressureCondition, PIDPressureCondition and DiskPressureCondition of
+// kubernetes/pkg/kubelet/nodestatus/setters.go. There is no eviction manager to report
+// pressure, so a node never is under any.
+export function noPressureCondition(
+	nowFunc: () => Date,
+	type: "MemoryPressure" | "DiskPressure" | "PIDPressure",
+	reason: string,
+	message: string,
+	event: string,
+	recordEventFunc: RecordEventFunc,
+): Setter {
+	return async (_ctx, node) => {
+		const now = nowFunc();
+		const existing = node.status?.conditions?.find((c) => c.type === type);
+		const changed = existing?.status !== "False";
+		setCondition(node, {
+			type,
+			status: "False",
+			reason,
+			message,
+			lastHeartbeatTime: now,
+			lastTransitionTime: changed ? now : existing?.lastTransitionTime,
+		});
+		if (changed) {
+			await recordEventFunc("Normal", event);
+		}
+		return undefined;
+	};
+}
+
+function setCondition(node: V1Node, condition: V1NodeCondition): void {
+	node.status ??= {};
+	const conditions = [...(node.status.conditions ?? [])];
+	const index = conditions.findIndex((c) => c.type === condition.type);
+	if (index === -1) {
+		conditions.push(condition);
+	} else {
+		conditions[index] = condition;
+	}
+	node.status.conditions = conditions;
 }
 
 // Models kubernetes/pkg/kubelet/nodestatus/setters.go GoRuntime.

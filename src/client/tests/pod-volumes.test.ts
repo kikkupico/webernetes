@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { kubernetes } from "../../test/harnesses/kubernetes.js";
-import { apiErrorCode } from "../../test/harnesses/helpers.js";
+import { withoutOtherTestsNodes, apiErrorCode } from "../../test/harnesses/helpers.js";
 import { waitFor } from "../../test/wait.js";
 import type { V1Pod, V1Volume } from "../index.js";
 
@@ -29,7 +29,7 @@ kubernetes.describe("Pod volumes", ({ core, helpers }) => {
 		(await eventsFor(pod))
 			.filter((e) => e.reason === "FailedScheduling")
 			.map((e) =>
-				(e.message ?? "")
+				withoutOtherTestsNodes(e.message ?? "")
 					.replace(/\. (not found|preemption: .*|no new claims to deallocate, .*)$/, ".")
 					.replace(/^0\/\d+ /, "0/N ")
 					.replace(/: \d+ node/, ": N node"),

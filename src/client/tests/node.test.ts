@@ -1,16 +1,17 @@
 import { expect, it } from "vitest";
 import { kubernetes } from "../../test/harnesses/kubernetes.js";
-import { apiErrorCode } from "../../test/harnesses/helpers.js";
+import { isMadeByATest, apiErrorCode } from "../../test/harnesses/helpers.js";
 import { expectRecentCreationTimestamp, expectResourceUid } from "./assertions.js";
 
 kubernetes.describe("Nodes", ({ core, k8s }) => {
 	const mergePatchOptions = k8s.setHeaderOptions("Content-Type", k8s.PatchStrategy.MergePatch);
 
 	it("should report all existing nodes as ready", async () => {
-		const nodes = await core.listNode();
+		// Not those that other tests make, which have no kubelet.
+		const nodes = (await core.listNode()).items.filter((node) => !isMadeByATest(node));
 
-		expect(nodes.items.length).toBeGreaterThan(0);
-		for (const node of nodes.items) {
+		expect(nodes.length).toBeGreaterThan(0);
+		for (const node of nodes) {
 			expect(node.status?.conditions).toContainEqual(
 				expect.objectContaining({
 					type: "Ready",

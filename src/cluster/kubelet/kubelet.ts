@@ -132,6 +132,7 @@ import {
 	type SourcesReady,
 } from "./config/index.js";
 import { Configurer } from "./network/dns/index.js";
+import { runNodeLeaseController } from "./node-lease.js";
 import * as nodestatus from "./nodestatus/index.js";
 import { newReasonCache } from "./reason-cache.js";
 import { newRuntimeState, type RuntimeState } from "./runtime.js";
@@ -183,6 +184,12 @@ const minDeadContainerInPod = 1;
 const syncTickerPeriodMs = 1000;
 // Models kubernetes/pkg/kubelet/kubelet.go Run's updateRuntimeUp interval.
 const runtimeStatusUpdatePeriodMs = 5 * 1000;
+// Models kubernetes/pkg/kubelet/kubelet.go nodeStatusUpdateRetry.
+const nodeStatusUpdateRetry = 5;
+// Models kubernetes/pkg/kubelet/kubelet.go nodeReadyGracePeriod.
+const nodeReadyGracePeriodMs = 120 * 1000;
+// Models the period of kubernetes/pkg/kubelet/kubelet.go fastStatusUpdateOnce.
+const fastStatusUpdatePeriodMs = 100;
 // Models kubernetes/pkg/kubelet/kubelet.go SyncHandler.
 export interface SyncHandler {
 	handlePodAdditions(ctx: context.Context, pods: V1Pod[]): Promise<void>;
@@ -213,6 +220,9 @@ export interface KubeletDependencies {
 }
 
 interface KubeletOptions {
+	nodeStatusUpdateFrequencyMs: number;
+	nodeStatusReportFrequencyMs: number;
+	nodeLeaseDurationSeconds: number;
 	ctx: context.Context;
 	cancelContext: context.CancelFunc;
 	hostname: string;
@@ -429,6 +439,9 @@ export function newMainKubelet(
 		crashLoopBackOff,
 		nodeIPs: normalizedNodeIPs,
 		nodeStatusMaxImages: kubeCfg.nodeStatusMaxImages,
+		nodeStatusUpdateFrequencyMs: kubeCfg.nodeStatusUpdateFrequencyMs,
+		nodeStatusReportFrequencyMs: kubeCfg.nodeStatusReportFrequencyMs,
+		nodeLeaseDurationSeconds: kubeCfg.nodeLeaseDurationSeconds,
 		hostFs: kubeDeps.hostFs,
 		pvVolumes: kubeDeps.pvVolumes,
 		enforceVolumeAttachments: kubeDeps.enforceVolumeAttachments,
@@ -657,6 +670,12 @@ export class Kubelet implements RuntimeHelper, PodDeletionSafetyProvider {
 	private readonly cancelContext: context.CancelFunc;
 	private syncLoopPromise: Promise<void> | undefined;
 	private statusManagerPromise: Promise<void> | undefined;
+	private nodeStatusPromises: Array<Promise<void>> = [];
+	private readonly nodeStatusUpdateFrequencyMs: number;
+	private readonly nodeStatusReportFrequencyMs: number;
+	private readonly nodeLeaseDurationSeconds: number;
+	private lastStatusReportTime: Date | undefined;
+	private readonly syncNodeStatusMux = new Mutex();
 	private runtimeStatusUpdaterPromise: Promise<void> | undefined;
 	private containerGCPromise: Promise<void> | undefined;
 	private readonly updateRuntimeMux = new Mutex();
@@ -674,6 +693,9 @@ export class Kubelet implements RuntimeHelper, PodDeletionSafetyProvider {
 		this.serviceHasSynced = options.serviceHasSynced;
 		this.nodeIPs = [...options.nodeIPs];
 		this.nodeStatusMaxImages = options.nodeStatusMaxImages;
+		this.nodeStatusUpdateFrequencyMs = options.nodeStatusUpdateFrequencyMs;
+		this.nodeStatusReportFrequencyMs = options.nodeStatusReportFrequencyMs;
+		this.nodeLeaseDurationSeconds = options.nodeLeaseDurationSeconds;
 		this.cachedNode = options.cachedNode;
 		this.capacity = options.capacity ?? {};
 		this.nodeLister = options.nodeLister;
@@ -766,6 +788,20 @@ export class Kubelet implements RuntimeHelper, PodDeletionSafetyProvider {
 			(ctx) => this.updateRuntimeUp(ctx),
 			runtimeStatusUpdatePeriodMs,
 		);
+		// Models Run's syncNodeStatus loop, fastStatusUpdateOnce and nodeLeaseController.Run.
+		this.nodeStatusPromises = [
+			untilWithContext(
+				this.ctx,
+				async (ctx) => void (await this.syncNodeStatus(ctx)),
+				this.nodeStatusUpdateFrequencyMs,
+			),
+			this.fastStatusUpdateOnce(this.ctx),
+			runNodeLeaseController(this.ctx, {
+				kubeClient: this.kubeClient,
+				nodeName: this.nodeName,
+				leaseDurationSeconds: this.nodeLeaseDurationSeconds,
+			}),
+		];
 		this.statusManagerPromise = this.statusManager.start(this.ctx);
 		await this.pleg.start();
 		this.syncLoopPromise = this.syncLoop(this.ctx, this.podConfig.updates(), this);
@@ -810,6 +846,7 @@ export class Kubelet implements RuntimeHelper, PodDeletionSafetyProvider {
 				await this.podWorkers.close();
 				await this.syncLoopPromise;
 				await this.runtimeStatusUpdaterPromise;
+				await Promise.all(this.nodeStatusPromises);
 				await this.statusManagerPromise;
 				await this.containerGCPromise;
 			})();
@@ -2416,6 +2453,77 @@ export class Kubelet implements RuntimeHelper, PodDeletionSafetyProvider {
 		return [node, undefined];
 	}
 
+	// Models kubernetes/pkg/kubelet/kubelet_node_status.go Kubelet.recordNodeStatusEvent.
+	private async recordNodeStatusEvent(eventType: string, event: string): Promise<void> {
+		await this.recorder.eventf(
+			{ kind: "Node", name: this.nodeName, uid: this.nodeName, namespace: "" },
+			eventType,
+			event,
+			"Node %s status is now: %s",
+			this.nodeName,
+			event,
+		);
+	}
+
+	// Models kubernetes/pkg/kubelet/kubelet_node_status.go Kubelet.registerWithAPIServer. The
+	// node it registers has the labels, addresses and pod CIDR its machine was set up with.
+	async registerWithAPIServer(ctx: context.Context, machine: V1Node): Promise<void> {
+		await this.updateRuntimeUp(ctx);
+		const node = deepClone(machine);
+		await this.setNodeStatus(ctx, node);
+		await this.kubeClient.corev1.createNode({ body: node });
+	}
+
+	// Models kubernetes/pkg/kubelet/kubelet_node_status.go Kubelet.syncNodeStatus: tells
+	// whether the node's status now stands as this kubelet sees it.
+	async syncNodeStatus(ctx: context.Context): Promise<boolean> {
+		return await this.syncNodeStatusMux.withLock(async () => {
+			for (let i = 0; i < nodeStatusUpdateRetry && !ctx.err(); i++) {
+				try {
+					await this.tryUpdateNodeStatus(ctx);
+					return true;
+				} catch {
+					// Upstream logs the error and tries again.
+				}
+			}
+			return false;
+		});
+	}
+
+	// Models kubernetes/pkg/kubelet/kubelet_node_status.go Kubelet.tryUpdateNodeStatus.
+	private async tryUpdateNodeStatus(ctx: context.Context): Promise<void> {
+		const original = await this.kubeClient.corev1.readNode({ name: this.nodeName });
+		const node = deepClone(original);
+		await this.setNodeStatus(ctx, node);
+		if (ctx.err()) {
+			return;
+		}
+		const now = this.clock.now();
+		if (
+			this.lastStatusReportTime !== undefined &&
+			now.getTime() - this.lastStatusReportTime.getTime() < this.nodeStatusReportFrequencyMs &&
+			!nodeStatusHasChanged(original.status, node.status)
+		) {
+			return;
+		}
+		await this.kubeClient.corev1.replaceNodeStatus({ name: this.nodeName, body: node });
+		this.lastStatusReportTime = now;
+	}
+
+	// Models kubernetes/pkg/kubelet/kubelet_node_status.go Kubelet.fastStatusUpdateOnce: a
+	// kubelet that has just started does not wait for the next round to say that it is ready.
+	private async fastStatusUpdateOnce(ctx: context.Context): Promise<void> {
+		const start = this.clock.now().getTime();
+		while (!ctx.err() && this.clock.now().getTime() - start < nodeReadyGracePeriodMs) {
+			const ready = !this.runtimeState.runtimeErrors() && !this.runtimeState.networkErrors();
+			if (ready && (await this.syncNodeStatus(ctx))) {
+				return;
+			}
+			await time.after(ctx, fastStatusUpdatePeriodMs).receive();
+			await this.updateRuntimeUp(ctx);
+		}
+	}
+
 	// Models kubernetes/pkg/kubelet/kubelet_node_status.go Kubelet.setNodeStatus.
 	private async setNodeStatus(ctx: context.Context, node: V1Node): Promise<void> {
 		for (const f of this.setNodeStatusFuncs) {
@@ -2448,6 +2556,37 @@ export class Kubelet implements RuntimeHelper, PodDeletionSafetyProvider {
 			nodestatus.goRuntime(),
 			nodestatus.runtimeHandlers(() => this.runtimeState.runtimeHandlers()),
 			nodestatus.nodeFeatures(() => this.runtimeState.runtimeFeatures()),
+			nodestatus.noPressureCondition(
+				() => this.clock.now(),
+				"MemoryPressure",
+				"KubeletHasSufficientMemory",
+				"kubelet has sufficient memory available",
+				"NodeHasSufficientMemory",
+				(type, event) => this.recordNodeStatusEvent(type, event),
+			),
+			nodestatus.noPressureCondition(
+				() => this.clock.now(),
+				"DiskPressure",
+				"KubeletHasNoDiskPressure",
+				"kubelet has no disk pressure",
+				"NodeHasNoDiskPressure",
+				(type, event) => this.recordNodeStatusEvent(type, event),
+			),
+			nodestatus.noPressureCondition(
+				() => this.clock.now(),
+				"PIDPressure",
+				"KubeletHasSufficientPID",
+				"kubelet has sufficient PID available",
+				"NodeHasSufficientPID",
+				(type, event) => this.recordNodeStatusEvent(type, event),
+			),
+			nodestatus.readyCondition(
+				() => this.clock.now(),
+				() => this.runtimeState.runtimeErrors(),
+				() => this.runtimeState.networkErrors(),
+				() => this.runtimeState.storageErrors(),
+				(type, event) => this.recordNodeStatusEvent(type, event),
+			),
 		);
 		return setters;
 	}
@@ -2933,4 +3072,14 @@ async function handleProbeSync(
 		return;
 	}
 	await handler.handlePodSyncs(ctx, [pod]);
+}
+
+// Models kubernetes/pkg/kubelet/kubelet_node_status.go nodeStatusHasChanged: the time of
+// the last heartbeat alone is no change.
+function nodeStatusHasChanged(original: V1Node["status"], status: V1Node["status"]): boolean {
+	const withoutHeartbeats = (value: V1Node["status"]) => ({
+		...value,
+		conditions: value?.conditions?.map((c) => ({ ...c, lastHeartbeatTime: undefined })),
+	});
+	return !deepEqual(withoutHeartbeats(original), withoutHeartbeats(status));
 }
