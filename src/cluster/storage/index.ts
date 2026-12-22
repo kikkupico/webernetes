@@ -2,6 +2,8 @@ export * from "./store.js";
 export * from "./watch.js";
 export * from "./node.js";
 export * from "./pod.js";
+export * from "./ingress.js";
+export * from "./ingressclass.js";
 export * from "./namespace.js";
 export * from "./service.js";
 export * from "./deployment.js";

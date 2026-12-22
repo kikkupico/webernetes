@@ -7,6 +7,8 @@ import {
 	EndpointSliceStore,
 	DeploymentStore,
 	EventStore,
+	IngressClassStore,
+	IngressStore,
 	NamespaceStore,
 	NodeStore,
 	PersistentVolumeClaimStore,
@@ -34,7 +36,7 @@ class AbortError extends Error {
 
 function getNamespaceFromPath(path: string): string | undefined {
 	const match =
-		/^\/(?:api\/v1|apis\/discovery\.k8s\.io\/v1|apis\/apps\/v1|apis\/storage\.k8s\.io\/v1)\/namespaces\/([^/]+)/.exec(
+		/^\/(?:api\/v1|apis\/discovery\.k8s\.io\/v1|apis\/apps\/v1|apis\/networking\.k8s\.io\/v1|apis\/storage\.k8s\.io\/v1)\/namespaces\/([^/]+)/.exec(
 			path,
 		);
 	if (!match) {
@@ -48,6 +50,7 @@ function parsePath(path: string): { kind: string; namespace?: string } | undefin
 	path = path.replace(/^\/api\/v1/, "");
 	path = path.replace(/^\/apis\/discovery\.k8s\.io\/v1/, "");
 	path = path.replace(/^\/apis\/apps\/v1/, "");
+	path = path.replace(/^\/apis\/networking\.k8s\.io\/v1/, "");
 	path = path.replace(/^\/apis\/storage\.k8s\.io\/v1/, "");
 	if (namespace) {
 		path = path.replace(`/namespaces/${namespace}`, "");
@@ -75,6 +78,10 @@ function storeFromKind(kind: string, config: KubeConfig): Store<Storable> {
 			});
 		case "endpointslices":
 			return new EndpointSliceStore(config.options.ctx, etcd);
+		case "ingresses":
+			return new IngressStore(config.options.ctx, etcd);
+		case "ingressclasses":
+			return new IngressClassStore(config.options.ctx, etcd);
 		case "nodes":
 			return new NodeStore(config.options.ctx, etcd);
 		case "events":

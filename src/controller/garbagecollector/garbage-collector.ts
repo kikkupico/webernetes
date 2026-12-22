@@ -502,8 +502,14 @@ export class GarbageCollector {
 			if (item.apiVersion === "v1" && item.kind === "PersistentVolume") {
 				return [await this.api.corev1.readPersistentVolume({ name: item.name }), undefined];
 			}
+			if (item.apiVersion === "networking.k8s.io/v1" && item.kind === "Ingress") {
+				return [await this.api.networkingv1.readNamespacedIngress(item), undefined];
+			}
 			if (item.apiVersion === "v1" && item.kind === "PersistentVolumeClaim") {
 				return [await this.api.corev1.readNamespacedPersistentVolumeClaim(item), undefined];
+			}
+			if (item.apiVersion === "networking.k8s.io/v1" && item.kind === "IngressClass") {
+				return [await this.api.networkingv1.readIngressClass({ name: item.name }), undefined];
 			}
 			if (item.apiVersion === "storage.k8s.io/v1" && item.kind === "StorageClass") {
 				return [await this.api.storagev1.readStorageClass({ name: item.name }), undefined];
@@ -688,6 +694,14 @@ export class GarbageCollector {
 				this.dependencyGraphBuilder.cacheObject(pv);
 				return [pv, undefined];
 			}
+			if (identity.apiVersion === "networking.k8s.io/v1" && identity.kind === "Ingress") {
+				const ingress = await this.api.networkingv1.patchNamespacedIngress(
+					{ name: identity.name, namespace: identity.namespace, body },
+					options,
+				);
+				this.dependencyGraphBuilder.cacheObject(ingress);
+				return [ingress, undefined];
+			}
 			if (identity.apiVersion === "v1" && identity.kind === "PersistentVolumeClaim") {
 				const pvc = await this.api.corev1.patchNamespacedPersistentVolumeClaim(
 					{ name: identity.name, namespace: identity.namespace, body },
@@ -695,6 +709,14 @@ export class GarbageCollector {
 				);
 				this.dependencyGraphBuilder.cacheObject(pvc);
 				return [pvc, undefined];
+			}
+			if (identity.apiVersion === "networking.k8s.io/v1" && identity.kind === "IngressClass") {
+				const ingressClass = await this.api.networkingv1.patchIngressClass(
+					{ name: identity.name, body },
+					options,
+				);
+				this.dependencyGraphBuilder.cacheObject(ingressClass);
+				return [ingressClass, undefined];
 			}
 			if (identity.apiVersion === "storage.k8s.io/v1" && identity.kind === "StorageClass") {
 				const sc = await this.api.storagev1.patchStorageClass(
@@ -895,6 +917,18 @@ export class GarbageCollector {
 					);
 					return;
 				}
+				if (identity.apiVersion === "networking.k8s.io/v1" && identity.kind === "Ingress") {
+					const latest = await this.api.networkingv1.readNamespacedIngress(identity);
+					mutate(latest);
+					this.dependencyGraphBuilder.cacheObject(
+						await this.api.networkingv1.replaceNamespacedIngress({
+							name: identity.name,
+							namespace: identity.namespace,
+							body: latest,
+						}),
+					);
+					return;
+				}
 				if (identity.apiVersion === "v1" && identity.kind === "PersistentVolumeClaim") {
 					const latest = await this.api.corev1.readNamespacedPersistentVolumeClaim(identity);
 					mutate(latest);
@@ -902,6 +936,17 @@ export class GarbageCollector {
 						await this.api.corev1.replaceNamespacedPersistentVolumeClaim({
 							name: identity.name,
 							namespace: identity.namespace,
+							body: latest,
+						}),
+					);
+					return;
+				}
+				if (identity.apiVersion === "networking.k8s.io/v1" && identity.kind === "IngressClass") {
+					const latest = await this.api.networkingv1.readIngressClass({ name: identity.name });
+					mutate(latest);
+					this.dependencyGraphBuilder.cacheObject(
+						await this.api.networkingv1.replaceIngressClass({
+							name: identity.name,
 							body: latest,
 						}),
 					);
@@ -1068,10 +1113,27 @@ export class GarbageCollector {
 				});
 				return undefined;
 			}
+			if (identity.apiVersion === "networking.k8s.io/v1" && identity.kind === "Ingress") {
+				await this.api.networkingv1.deleteNamespacedIngress({
+					name: identity.name,
+					namespace: identity.namespace,
+					propagationPolicy,
+					body,
+				});
+				return undefined;
+			}
 			if (identity.apiVersion === "v1" && identity.kind === "PersistentVolumeClaim") {
 				await this.api.corev1.deleteNamespacedPersistentVolumeClaim({
 					name: identity.name,
 					namespace: identity.namespace,
+					propagationPolicy,
+					body,
+				});
+				return undefined;
+			}
+			if (identity.apiVersion === "networking.k8s.io/v1" && identity.kind === "IngressClass") {
+				await this.api.networkingv1.deleteIngressClass({
+					name: identity.name,
 					propagationPolicy,
 					body,
 				});
@@ -1175,8 +1237,14 @@ function resourceIsNamespaced(reference: k8s.V1OwnerReference): boolean {
 	if (reference.apiVersion === "v1" && reference.kind === "PersistentVolume") {
 		return false;
 	}
+	if (reference.apiVersion === "networking.k8s.io/v1" && reference.kind === "Ingress") {
+		return true;
+	}
 	if (reference.apiVersion === "v1" && reference.kind === "PersistentVolumeClaim") {
 		return true;
+	}
+	if (reference.apiVersion === "networking.k8s.io/v1" && reference.kind === "IngressClass") {
+		return false;
 	}
 	if (reference.apiVersion === "storage.k8s.io/v1" && reference.kind === "StorageClass") {
 		return false;

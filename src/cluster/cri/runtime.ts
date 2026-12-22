@@ -8,6 +8,7 @@ import {
 	AppsV1Api,
 	CoreV1Api,
 	DiscoveryV1Api,
+	NetworkingV1Api,
 	StorageV1Api,
 	type KubeClient,
 	type V1Container,
@@ -1210,6 +1211,7 @@ export class ProcessContext implements context.Context {
 			appsv1: runtime.kubeConfig.makeApiClient(AppsV1Api),
 			corev1: runtime.kubeConfig.makeApiClient(CoreV1Api),
 			discoveryv1: runtime.kubeConfig.makeApiClient(DiscoveryV1Api),
+			networkingv1: runtime.kubeConfig.makeApiClient(NetworkingV1Api),
 			storagev1: runtime.kubeConfig.makeApiClient(StorageV1Api),
 		};
 		this.network = runtime.network;

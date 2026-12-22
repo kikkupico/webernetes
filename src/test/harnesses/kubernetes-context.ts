@@ -36,6 +36,7 @@ export function createKubernetesRuntimeContext({
 	const apps = lazyApiClient(() => kubeConfig.makeApiClient(k8s.AppsV1Api));
 	const core = lazyApiClient(() => kubeConfig.makeApiClient(k8s.CoreV1Api));
 	const discovery = lazyApiClient(() => kubeConfig.makeApiClient(k8s.DiscoveryV1Api));
+	const networking = lazyApiClient(() => kubeConfig.makeApiClient(k8s.NetworkingV1Api));
 	const storage = lazyApiClient(() => kubeConfig.makeApiClient(k8s.StorageV1Api));
 	const helpers = createKubernetesHelpers({
 		ctx,
@@ -55,6 +56,7 @@ export function createKubernetesRuntimeContext({
 		apps,
 		core,
 		discovery,
+		networking,
 		storage,
 		helpers,
 		async initialize() {},

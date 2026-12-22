@@ -18,6 +18,11 @@ type AppsApplyResource<T, TKind extends string> = Omit<T, "apiVersion" | "kind">
 	kind: TKind;
 };
 
+type NetworkingApplyResource<T, TKind extends string> = Omit<T, "apiVersion" | "kind"> & {
+	apiVersion: "networking.k8s.io/v1";
+	kind: TKind;
+};
+
 type StorageApplyResource<T, TKind extends string> = Omit<T, "apiVersion" | "kind"> & {
 	apiVersion: "storage.k8s.io/v1";
 	kind: TKind;
@@ -36,6 +41,8 @@ export type ClusterApplyResource =
 	| CoreApplyResource<k8s.V1Pod, "Pod">
 	| CoreApplyResource<k8s.V1Secret, "Secret">
 	| CoreApplyResource<k8s.V1Service, "Service">
+	| NetworkingApplyResource<k8s.V1Ingress, "Ingress">
+	| NetworkingApplyResource<k8s.V1IngressClass, "IngressClass">
 	| StorageApplyResource<k8s.V1StorageClass, "StorageClass">
 	| StorageApplyResource<k8s.V1VolumeAttachment, "VolumeAttachment">;
 export type ClusterApplyResult<T extends readonly ClusterApplyResource[]> = {
@@ -110,6 +117,24 @@ async function applyResource(
 			(req) => cluster.api.corev1.readNamespacedPersistentVolumeClaim(req),
 			(req, opts) => cluster.api.corev1.patchNamespacedPersistentVolumeClaim(req, opts),
 			(req) => cluster.api.corev1.createNamespacedPersistentVolumeClaim(req),
+		);
+	}
+	if (isIngress(resource)) {
+		return await applyNamespacedResource(
+			cluster,
+			resource,
+			(req) => cluster.api.networkingv1.readNamespacedIngress(req),
+			(req, opts) => cluster.api.networkingv1.patchNamespacedIngress(req, opts),
+			(req) => cluster.api.networkingv1.createNamespacedIngress(req),
+		);
+	}
+	if (isIngressClass(resource)) {
+		return await applyClusterResource(
+			cluster,
+			resource,
+			(req) => cluster.api.networkingv1.readIngressClass(req),
+			(req, opts) => cluster.api.networkingv1.patchIngressClass(req, opts),
+			(req) => cluster.api.networkingv1.createIngressClass(req),
 		);
 	}
 	if (isStorageClass(resource)) {
@@ -199,6 +224,14 @@ function isPersistentVolumeClaim(
 	resource: KubernetesObject,
 ): resource is k8s.V1PersistentVolumeClaim {
 	return resourceKey(resource) === "v1/PersistentVolumeClaim";
+}
+
+function isIngress(resource: KubernetesObject): resource is k8s.V1Ingress {
+	return resourceKey(resource) === "networking.k8s.io/v1/Ingress";
+}
+
+function isIngressClass(resource: KubernetesObject): resource is k8s.V1IngressClass {
+	return resourceKey(resource) === "networking.k8s.io/v1/IngressClass";
 }
 
 function isStorageClass(resource: KubernetesObject): resource is k8s.V1StorageClass {

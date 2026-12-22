@@ -4,12 +4,14 @@ import {
 	AppsV1Api as AppsV1ApiImpl,
 	CoreV1Api as CoreV1ApiImpl,
 	DiscoveryV1Api as DiscoveryV1ApiImpl,
+	NetworkingV1Api as NetworkingV1ApiImpl,
 	StorageV1Api as StorageV1ApiImpl,
 } from "../gen/apis/impls/index.js";
 import type {
 	AppsV1Api,
 	CoreV1Api,
 	DiscoveryV1Api,
+	NetworkingV1Api,
 	StorageV1Api,
 } from "../gen/apis/types/index.js";
 import type {
@@ -24,6 +26,10 @@ import type {
 	V1DeploymentList,
 	V1EndpointSlice,
 	V1EndpointSliceList,
+	V1Ingress,
+	V1IngressClass,
+	V1IngressClassList,
+	V1IngressList,
 	V1Namespace,
 	V1NamespaceList,
 	V1Node,
@@ -77,6 +83,8 @@ export type TestKubeClientObject =
 	| V1ControllerRevision
 	| V1Deployment
 	| V1EndpointSlice
+	| V1Ingress
+	| V1IngressClass
 	| V1Namespace
 	| V1Node
 	| V1PersistentVolume
@@ -91,6 +99,8 @@ export type TestKubeClientObject =
 
 type ClientReactionObjects = {
 	create: {
+		ingresses: V1Ingress;
+		ingressclasses: V1IngressClass;
 		events: CoreV1Event;
 		deployments: V1Deployment;
 		statefulsets: V1StatefulSet;
@@ -109,6 +119,8 @@ type ClientReactionObjects = {
 		endpointslices: V1EndpointSlice;
 	};
 	delete: {
+		ingresses: V1Status;
+		ingressclasses: V1Status;
 		events: V1Status;
 		deployments: V1Status;
 		statefulsets: V1Status;
@@ -127,6 +139,8 @@ type ClientReactionObjects = {
 		endpointslices: V1Status;
 	};
 	get: {
+		ingresses: V1Ingress;
+		ingressclasses: V1IngressClass;
 		events: CoreV1Event;
 		deployments: V1Deployment | V1Scale;
 		statefulsets: V1StatefulSet | V1Scale;
@@ -145,6 +159,8 @@ type ClientReactionObjects = {
 		endpointslices: V1EndpointSlice;
 	};
 	list: {
+		ingresses: V1IngressList;
+		ingressclasses: V1IngressClassList;
 		events: CoreV1EventList;
 		deployments: V1DeploymentList;
 		statefulsets: V1StatefulSetList;
@@ -163,6 +179,8 @@ type ClientReactionObjects = {
 		endpointslices: V1EndpointSliceList;
 	};
 	patch: {
+		ingresses: V1Ingress;
+		ingressclasses: V1IngressClass;
 		namespaces: V1Namespace;
 		deployments: V1Deployment | V1Scale;
 		statefulsets: V1StatefulSet | V1Scale;
@@ -179,6 +197,8 @@ type ClientReactionObjects = {
 		replicasets: V1ReplicaSet | V1Scale;
 	};
 	update: {
+		ingresses: V1Ingress;
+		ingressclasses: V1IngressClass;
 		events: CoreV1Event;
 		deployments: V1Deployment | V1Scale;
 		statefulsets: V1StatefulSet | V1Scale;
@@ -219,6 +239,7 @@ export class TestKubeClient implements KubeClient {
 	readonly appsv1: AppsV1Api;
 	readonly corev1: CoreV1Api;
 	readonly discoveryv1: DiscoveryV1Api;
+	readonly networkingv1: NetworkingV1Api;
 	readonly storagev1: StorageV1Api;
 	private readonly actionList: ClientAction[] = [];
 	private readonly reactors: {
@@ -238,6 +259,10 @@ export class TestKubeClient implements KubeClient {
 		);
 		this.discoveryv1 = new RecordingDiscoveryV1Api(
 			kubeConfig.makeApiClient(DiscoveryV1ApiImpl),
+			this.handle.bind(this),
+		);
+		this.networkingv1 = new RecordingNetworkingV1Api(
+			kubeConfig.makeApiClient(NetworkingV1ApiImpl),
 			this.handle.bind(this),
 		);
 		this.storagev1 = new RecordingStorageV1Api(
@@ -447,6 +472,19 @@ async function createTestObject(
 		});
 		return;
 	}
+	if (apiVersion === "networking.k8s.io/v1" && kind === "Ingress") {
+		await client.networkingv1.createNamespacedIngress({
+			namespace: namespacedTestObjectNamespace(object),
+			body: deepClone(object as V1Ingress),
+		});
+		return;
+	}
+	if (apiVersion === "networking.k8s.io/v1" && kind === "IngressClass") {
+		await client.networkingv1.createIngressClass({
+			body: deepClone(object as V1IngressClass),
+		});
+		return;
+	}
 	if (apiVersion === "storage.k8s.io/v1" && kind === "StorageClass") {
 		await client.storagev1.createStorageClass({
 			body: deepClone(object as V1StorageClass),
@@ -476,6 +514,7 @@ function testObjectNamespace(object: TestKubeClientObject): string | undefined {
 		case "Deployment":
 		case "EndpointSlice":
 		case "Event":
+		case "Ingress":
 		case "PersistentVolumeClaim":
 		case "Pod":
 		case "ReplicaSet":
@@ -483,6 +522,7 @@ function testObjectNamespace(object: TestKubeClientObject): string | undefined {
 		case "Service":
 		case "StatefulSet":
 			return object.metadata?.namespace ?? "default";
+		case "IngressClass":
 		case "Namespace":
 		case "Node":
 		case "PersistentVolume":
@@ -1501,6 +1541,182 @@ class RecordingDiscoveryV1Api implements DiscoveryV1Api {
 			return await this.delegate.replaceNamespacedEndpointSlice(request);
 		});
 	};
+}
+
+class RecordingNetworkingV1Api implements NetworkingV1Api {
+	constructor(
+		private readonly delegate: NetworkingV1Api,
+		private readonly handle: ClientActionHandler,
+	) {}
+
+	createIngressClass: NetworkingV1Api["createIngressClass"] = async (request) =>
+		await this.handle(
+			"create",
+			"ingressclasses",
+			undefined,
+			request,
+			async () => await this.delegate.createIngressClass(request),
+		);
+
+	deleteCollectionIngressClass: NetworkingV1Api["deleteCollectionIngressClass"] = async (request) =>
+		await this.handle(
+			"delete",
+			"ingressclasses",
+			undefined,
+			request,
+			async () => await this.delegate.deleteCollectionIngressClass(request),
+		);
+
+	deleteIngressClass: NetworkingV1Api["deleteIngressClass"] = async (request) =>
+		await this.handle(
+			"delete",
+			"ingressclasses",
+			undefined,
+			request,
+			async () => await this.delegate.deleteIngressClass(request),
+		);
+
+	listIngressClass: NetworkingV1Api["listIngressClass"] = async (request) =>
+		await this.handle(
+			"list",
+			"ingressclasses",
+			undefined,
+			request,
+			async () => await this.delegate.listIngressClass(request),
+		);
+
+	patchIngressClass: NetworkingV1Api["patchIngressClass"] = async (request, options) =>
+		await this.handle(
+			"patch",
+			"ingressclasses",
+			undefined,
+			request,
+			async () => await this.delegate.patchIngressClass(request, options),
+		);
+
+	readIngressClass: NetworkingV1Api["readIngressClass"] = async (request) =>
+		await this.handle(
+			"get",
+			"ingressclasses",
+			undefined,
+			request,
+			async () => await this.delegate.readIngressClass(request),
+		);
+
+	replaceIngressClass: NetworkingV1Api["replaceIngressClass"] = async (request) =>
+		await this.handle(
+			"update",
+			"ingressclasses",
+			undefined,
+			request,
+			async () => await this.delegate.replaceIngressClass(request),
+		);
+
+	createNamespacedIngress: NetworkingV1Api["createNamespacedIngress"] = async (request) =>
+		await this.handle(
+			"create",
+			"ingresses",
+			undefined,
+			request,
+			async () => await this.delegate.createNamespacedIngress(request),
+		);
+
+	deleteCollectionNamespacedIngress: NetworkingV1Api["deleteCollectionNamespacedIngress"] = async (
+		request,
+	) =>
+		await this.handle(
+			"delete",
+			"ingresses",
+			undefined,
+			request,
+			async () => await this.delegate.deleteCollectionNamespacedIngress(request),
+		);
+
+	deleteNamespacedIngress: NetworkingV1Api["deleteNamespacedIngress"] = async (request) =>
+		await this.handle(
+			"delete",
+			"ingresses",
+			undefined,
+			request,
+			async () => await this.delegate.deleteNamespacedIngress(request),
+		);
+
+	listNamespacedIngress: NetworkingV1Api["listNamespacedIngress"] = async (request) =>
+		await this.handle(
+			"list",
+			"ingresses",
+			undefined,
+			request,
+			async () => await this.delegate.listNamespacedIngress(request),
+		);
+
+	listIngressForAllNamespaces: NetworkingV1Api["listIngressForAllNamespaces"] = async (request) =>
+		await this.handle(
+			"list",
+			"ingresses",
+			undefined,
+			request,
+			async () => await this.delegate.listIngressForAllNamespaces(request),
+		);
+
+	patchNamespacedIngress: NetworkingV1Api["patchNamespacedIngress"] = async (request, options) =>
+		await this.handle(
+			"patch",
+			"ingresses",
+			undefined,
+			request,
+			async () => await this.delegate.patchNamespacedIngress(request, options),
+		);
+
+	readNamespacedIngress: NetworkingV1Api["readNamespacedIngress"] = async (request) =>
+		await this.handle(
+			"get",
+			"ingresses",
+			undefined,
+			request,
+			async () => await this.delegate.readNamespacedIngress(request),
+		);
+
+	replaceNamespacedIngress: NetworkingV1Api["replaceNamespacedIngress"] = async (request) =>
+		await this.handle(
+			"update",
+			"ingresses",
+			undefined,
+			request,
+			async () => await this.delegate.replaceNamespacedIngress(request),
+		);
+
+	patchNamespacedIngressStatus: NetworkingV1Api["patchNamespacedIngressStatus"] = async (
+		request,
+		options,
+	) =>
+		await this.handle(
+			"patch",
+			"ingresses",
+			"status",
+			request,
+			async () => await this.delegate.patchNamespacedIngressStatus(request, options),
+		);
+
+	readNamespacedIngressStatus: NetworkingV1Api["readNamespacedIngressStatus"] = async (request) =>
+		await this.handle(
+			"get",
+			"ingresses",
+			"status",
+			request,
+			async () => await this.delegate.readNamespacedIngressStatus(request),
+		);
+
+	replaceNamespacedIngressStatus: NetworkingV1Api["replaceNamespacedIngressStatus"] = async (
+		request,
+	) =>
+		await this.handle(
+			"update",
+			"ingresses",
+			"status",
+			request,
+			async () => await this.delegate.replaceNamespacedIngressStatus(request),
+		);
 }
 
 class RecordingStorageV1Api implements StorageV1Api {

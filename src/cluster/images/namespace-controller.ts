@@ -104,6 +104,12 @@ export class NamespaceController extends BaseImage {
 			},
 			{
 				list: async (namespace) =>
+					(await ctx.api.networkingv1.listNamespacedIngress({ namespace })).items,
+				delete: async (name, namespace) =>
+					await ctx.api.networkingv1.deleteNamespacedIngress({ name, namespace }),
+			},
+			{
+				list: async (namespace) =>
 					(await ctx.api.appsv1.listNamespacedStatefulSet({ namespace })).items,
 				delete: async (name, namespace) =>
 					await ctx.api.appsv1.deleteNamespacedStatefulSet({

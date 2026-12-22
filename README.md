@@ -194,6 +194,13 @@ emulating that far down the network stack. Stuff can talk HTTP and DNS to each
 other and that's it. I don't anticipate ever wanting or needing to change this.
 As a result, the distinction between IP families also isn't really modeled.
 
+### Ingresses
+
+`Ingress` and `IngressClass` objects are supported, including the default class.
+As in Kubernetes, they do nothing by themselves: there is no built-in ingress
+controller. To route by host and path, run a `Pod` that watches them through
+`ctx.api` and forwards requests with `ctx.fetch`. TLS isn't modeled.
+
 ### EndpointSlices
 
 A fun implementation detail of `Service`s I had no idea existed until starting

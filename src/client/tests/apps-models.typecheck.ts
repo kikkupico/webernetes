@@ -336,6 +336,31 @@ export type ModelCompatibility = [
 	Assert<IsMutuallyAssignable<Fake.V1StatefulSetSpec, Real.V1StatefulSetSpec>>,
 	Assert<IsMutuallyAssignable<Fake.V1StatefulSetStatus, Real.V1StatefulSetStatus>>,
 	Assert<IsMutuallyAssignable<Fake.V1StatefulSetUpdateStrategy, Real.V1StatefulSetUpdateStrategy>>,
+	Assert<IsMutuallyAssignable<Fake.V1HTTPIngressPath, Real.V1HTTPIngressPath>>,
+	Assert<IsMutuallyAssignable<Fake.V1HTTPIngressRuleValue, Real.V1HTTPIngressRuleValue>>,
+	Assert<IsMutuallyAssignable<Fake.V1Ingress, Real.V1Ingress>>,
+	Assert<IsMutuallyAssignable<Fake.V1IngressBackend, Real.V1IngressBackend>>,
+	Assert<IsMutuallyAssignable<Fake.V1IngressClass, Real.V1IngressClass>>,
+	Assert<IsMutuallyAssignable<Fake.V1IngressClassList, Real.V1IngressClassList>>,
+	Assert<
+		IsMutuallyAssignable<
+			Fake.V1IngressClassParametersReference,
+			Real.V1IngressClassParametersReference
+		>
+	>,
+	Assert<IsMutuallyAssignable<Fake.V1IngressClassSpec, Real.V1IngressClassSpec>>,
+	Assert<IsMutuallyAssignable<Fake.V1IngressList, Real.V1IngressList>>,
+	Assert<
+		IsMutuallyAssignable<Fake.V1IngressLoadBalancerIngress, Real.V1IngressLoadBalancerIngress>
+	>,
+	Assert<IsMutuallyAssignable<Fake.V1IngressLoadBalancerStatus, Real.V1IngressLoadBalancerStatus>>,
+	Assert<IsMutuallyAssignable<Fake.V1IngressPortStatus, Real.V1IngressPortStatus>>,
+	Assert<IsMutuallyAssignable<Fake.V1IngressRule, Real.V1IngressRule>>,
+	Assert<IsMutuallyAssignable<Fake.V1IngressServiceBackend, Real.V1IngressServiceBackend>>,
+	Assert<IsMutuallyAssignable<Fake.V1IngressSpec, Real.V1IngressSpec>>,
+	Assert<IsMutuallyAssignable<Fake.V1IngressStatus, Real.V1IngressStatus>>,
+	Assert<IsMutuallyAssignable<Fake.V1IngressTLS, Real.V1IngressTLS>>,
+	Assert<IsMutuallyAssignable<Fake.V1ServiceBackendPort, Real.V1ServiceBackendPort>>,
 	Assert<IsMutuallyAssignable<Fake.V1StorageClass, Real.V1StorageClass>>,
 	Assert<IsMutuallyAssignable<Fake.V1StorageClassList, Real.V1StorageClassList>>,
 	Assert<

@@ -77,6 +77,8 @@ export interface ClusterInformerResources {
 	nodes: k8s.V1Node;
 	events: k8s.CoreV1Event;
 	endpointslices: k8s.V1EndpointSlice;
+	ingresses: k8s.V1Ingress;
+	ingressclasses: k8s.V1IngressClass;
 }
 
 export type ClusterInformerResource = keyof ClusterInformerResources;
@@ -135,11 +137,13 @@ export class KubeClient implements k8s.KubeClient {
 	readonly appsv1: k8s.KubeClient["appsv1"];
 	readonly corev1: k8s.KubeClient["corev1"];
 	readonly discoveryv1: k8s.KubeClient["discoveryv1"];
+	readonly networkingv1: k8s.KubeClient["networkingv1"];
 	readonly storagev1: k8s.KubeClient["storagev1"];
 	constructor(readonly kubeConfig: k8s.KubeConfig) {
 		this.appsv1 = this.kubeConfig.makeApiClient(k8s.AppsV1Api);
 		this.corev1 = this.kubeConfig.makeApiClient(k8s.CoreV1Api);
 		this.discoveryv1 = this.kubeConfig.makeApiClient(k8s.DiscoveryV1Api);
+		this.networkingv1 = this.kubeConfig.makeApiClient(k8s.NetworkingV1Api);
 		this.storagev1 = this.kubeConfig.makeApiClient(k8s.StorageV1Api);
 	}
 }
@@ -565,6 +569,14 @@ function clusterResourcePath(resource: ClusterInformerResource, namespace?: stri
 			? `/apis/discovery.k8s.io/v1/namespaces/${encodedNamespace}/endpointslices`
 			: "/apis/discovery.k8s.io/v1/endpointslices";
 	}
+	if (resource === "ingresses") {
+		return encodedNamespace
+			? `/apis/networking.k8s.io/v1/namespaces/${encodedNamespace}/ingresses`
+			: "/apis/networking.k8s.io/v1/ingresses";
+	}
+	if (resource === "ingressclasses") {
+		return "/apis/networking.k8s.io/v1/ingressclasses";
+	}
 	if (resource === "storageclasses" || resource === "volumeattachments") {
 		return `/apis/storage.k8s.io/v1/${resource}`;
 	}
@@ -700,6 +712,17 @@ async function clusterListResource<TResource extends ClusterInformerResource>(
 						...listOptions,
 					})
 				: await cluster.api.corev1.listPersistentVolumeClaimForAllNamespaces(listOptions);
+			break;
+		case "ingresses":
+			list = options.namespace
+				? await cluster.api.networkingv1.listNamespacedIngress({
+						namespace: options.namespace,
+						...listOptions,
+					})
+				: await cluster.api.networkingv1.listIngressForAllNamespaces(listOptions);
+			break;
+		case "ingressclasses":
+			list = await cluster.api.networkingv1.listIngressClass(listOptions);
 			break;
 		case "storageclasses":
 			list = await cluster.api.storagev1.listStorageClass(listOptions);
