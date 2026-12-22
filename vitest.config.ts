@@ -2,7 +2,11 @@ import { defineConfig } from "vitest/config";
 
 // Tests that add and remove nodes. All tests share one k3s, where that holds up Services
 // and changes what the scheduler says, so these run when the others have finished.
-const nodeTests = ["src/client/tests/node.test.ts", "src/client/tests/node-lifecycle.test.ts"];
+const nodeTests = [
+	"src/client/tests/daemonset.test.ts",
+	"src/client/tests/node.test.ts",
+	"src/client/tests/node-lifecycle.test.ts",
+];
 
 export default defineConfig({
 	test: {

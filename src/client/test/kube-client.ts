@@ -51,7 +51,9 @@ import type {
 	V1SecretList,
 	V1Service,
 	V1ServiceList,
+	V1DaemonSet,
 	V1StatefulSet,
+	V1DaemonSetList,
 	V1StatefulSetList,
 	V1Status,
 	V1StorageClass,
@@ -98,6 +100,7 @@ export type TestKubeClientObject =
 	| V1ReplicaSet
 	| V1Secret
 	| V1Service
+	| V1DaemonSet
 	| V1StatefulSet
 	| V1StorageClass
 	| V1VolumeAttachment;
@@ -109,6 +112,7 @@ type ClientReactionObjects = {
 		ingressclasses: V1IngressClass;
 		events: CoreV1Event;
 		deployments: V1Deployment;
+		daemonsets: V1DaemonSet;
 		statefulsets: V1StatefulSet;
 		controllerrevisions: V1ControllerRevision;
 		namespaces: V1Namespace;
@@ -130,6 +134,7 @@ type ClientReactionObjects = {
 		ingressclasses: V1Status;
 		events: V1Status;
 		deployments: V1Status;
+		daemonsets: V1Status;
 		statefulsets: V1Status;
 		controllerrevisions: V1Status;
 		namespaces: V1Status;
@@ -172,6 +177,7 @@ type ClientReactionObjects = {
 		ingressclasses: V1IngressClassList;
 		events: CoreV1EventList;
 		deployments: V1DeploymentList;
+		daemonsets: V1DaemonSetList;
 		statefulsets: V1StatefulSetList;
 		controllerrevisions: V1ControllerRevisionList;
 		namespaces: V1NamespaceList;
@@ -447,6 +453,13 @@ async function createTestObject(
 		});
 		return;
 	}
+	if (apiVersion === "apps/v1" && kind === "DaemonSet") {
+		await client.appsv1.createNamespacedDaemonSet({
+			namespace: namespacedTestObjectNamespace(object),
+			body: deepClone(object as V1DaemonSet),
+		});
+		return;
+	}
 	if (apiVersion === "apps/v1" && kind === "StatefulSet") {
 		await client.appsv1.createNamespacedStatefulSet({
 			namespace: namespacedTestObjectNamespace(object),
@@ -544,6 +557,8 @@ function testObjectNamespace(object: TestKubeClientObject): string | undefined {
 		case "ReplicaSet":
 		case "Secret":
 		case "Service":
+		case "DaemonSet":
+			return object.metadata?.namespace ?? "default";
 		case "StatefulSet":
 			return object.metadata?.namespace ?? "default";
 		case "IngressClass":
@@ -769,6 +784,14 @@ class RecordingAppsV1Api implements AppsV1Api {
 		});
 	};
 
+	createNamespacedDaemonSet: AppsV1Api["createNamespacedDaemonSet"] = async (request) =>
+		await this.handle(
+			"create",
+			"daemonsets",
+			undefined,
+			request,
+			async () => await this.delegate.createNamespacedDaemonSet(request),
+		);
 	createNamespacedStatefulSet: AppsV1Api["createNamespacedStatefulSet"] = async (request) =>
 		await this.handle(
 			"create",
@@ -776,6 +799,16 @@ class RecordingAppsV1Api implements AppsV1Api {
 			undefined,
 			request,
 			async () => await this.delegate.createNamespacedStatefulSet(request),
+		);
+	deleteCollectionNamespacedDaemonSet: AppsV1Api["deleteCollectionNamespacedDaemonSet"] = async (
+		request,
+	) =>
+		await this.handle(
+			"delete",
+			"daemonsets",
+			undefined,
+			request,
+			async () => await this.delegate.deleteCollectionNamespacedDaemonSet(request),
 		);
 	deleteCollectionNamespacedStatefulSet: AppsV1Api["deleteCollectionNamespacedStatefulSet"] =
 		async (request) =>
@@ -786,6 +819,14 @@ class RecordingAppsV1Api implements AppsV1Api {
 				request,
 				async () => await this.delegate.deleteCollectionNamespacedStatefulSet(request),
 			);
+	deleteNamespacedDaemonSet: AppsV1Api["deleteNamespacedDaemonSet"] = async (request) =>
+		await this.handle(
+			"delete",
+			"daemonsets",
+			undefined,
+			request,
+			async () => await this.delegate.deleteNamespacedDaemonSet(request),
+		);
 	deleteNamespacedStatefulSet: AppsV1Api["deleteNamespacedStatefulSet"] = async (request) =>
 		await this.handle(
 			"delete",
@@ -793,6 +834,14 @@ class RecordingAppsV1Api implements AppsV1Api {
 			undefined,
 			request,
 			async () => await this.delegate.deleteNamespacedStatefulSet(request),
+		);
+	listDaemonSetForAllNamespaces: AppsV1Api["listDaemonSetForAllNamespaces"] = async (request) =>
+		await this.handle(
+			"list",
+			"daemonsets",
+			undefined,
+			request,
+			async () => await this.delegate.listDaemonSetForAllNamespaces(request),
 		);
 	listStatefulSetForAllNamespaces: AppsV1Api["listStatefulSetForAllNamespaces"] = async (request) =>
 		await this.handle(
@@ -802,6 +851,14 @@ class RecordingAppsV1Api implements AppsV1Api {
 			request,
 			async () => await this.delegate.listStatefulSetForAllNamespaces(request),
 		);
+	listNamespacedDaemonSet: AppsV1Api["listNamespacedDaemonSet"] = async (request) =>
+		await this.handle(
+			"list",
+			"daemonsets",
+			undefined,
+			request,
+			async () => await this.delegate.listNamespacedDaemonSet(request),
+		);
 	listNamespacedStatefulSet: AppsV1Api["listNamespacedStatefulSet"] = async (request) =>
 		await this.handle(
 			"list",
@@ -809,6 +866,14 @@ class RecordingAppsV1Api implements AppsV1Api {
 			undefined,
 			request,
 			async () => await this.delegate.listNamespacedStatefulSet(request),
+		);
+	patchNamespacedDaemonSet: AppsV1Api["patchNamespacedDaemonSet"] = async (request, options) =>
+		await this.handle(
+			"patch",
+			"daemonsets",
+			undefined,
+			request,
+			async () => await this.delegate.patchNamespacedDaemonSet(request, options),
 		);
 	patchNamespacedStatefulSet: AppsV1Api["patchNamespacedStatefulSet"] = async (request, options) =>
 		await this.handle(
@@ -829,6 +894,17 @@ class RecordingAppsV1Api implements AppsV1Api {
 			request,
 			async () => await this.delegate.patchNamespacedStatefulSetScale(request, options),
 		);
+	patchNamespacedDaemonSetStatus: AppsV1Api["patchNamespacedDaemonSetStatus"] = async (
+		request,
+		options,
+	) =>
+		await this.handle(
+			"patch",
+			"daemonsets",
+			"status",
+			request,
+			async () => await this.delegate.patchNamespacedDaemonSetStatus(request, options),
+		);
 	patchNamespacedStatefulSetStatus: AppsV1Api["patchNamespacedStatefulSetStatus"] = async (
 		request,
 		options,
@@ -839,6 +915,14 @@ class RecordingAppsV1Api implements AppsV1Api {
 			"status",
 			request,
 			async () => await this.delegate.patchNamespacedStatefulSetStatus(request, options),
+		);
+	readNamespacedDaemonSet: AppsV1Api["readNamespacedDaemonSet"] = async (request) =>
+		await this.handle(
+			"get",
+			"daemonsets",
+			undefined,
+			request,
+			async () => await this.delegate.readNamespacedDaemonSet(request),
 		);
 	readNamespacedStatefulSet: AppsV1Api["readNamespacedStatefulSet"] = async (request) =>
 		await this.handle(
@@ -856,6 +940,14 @@ class RecordingAppsV1Api implements AppsV1Api {
 			request,
 			async () => await this.delegate.readNamespacedStatefulSetScale(request),
 		);
+	readNamespacedDaemonSetStatus: AppsV1Api["readNamespacedDaemonSetStatus"] = async (request) =>
+		await this.handle(
+			"get",
+			"daemonsets",
+			"status",
+			request,
+			async () => await this.delegate.readNamespacedDaemonSetStatus(request),
+		);
 	readNamespacedStatefulSetStatus: AppsV1Api["readNamespacedStatefulSetStatus"] = async (request) =>
 		await this.handle(
 			"get",
@@ -863,6 +955,14 @@ class RecordingAppsV1Api implements AppsV1Api {
 			"status",
 			request,
 			async () => await this.delegate.readNamespacedStatefulSetStatus(request),
+		);
+	replaceNamespacedDaemonSet: AppsV1Api["replaceNamespacedDaemonSet"] = async (request) =>
+		await this.handle(
+			"update",
+			"daemonsets",
+			undefined,
+			request,
+			async () => await this.delegate.replaceNamespacedDaemonSet(request),
 		);
 	replaceNamespacedStatefulSet: AppsV1Api["replaceNamespacedStatefulSet"] = async (request) =>
 		await this.handle(
@@ -882,6 +982,17 @@ class RecordingAppsV1Api implements AppsV1Api {
 			request,
 			async () => await this.delegate.replaceNamespacedStatefulSetScale(request),
 		);
+	replaceNamespacedDaemonSetStatus: AppsV1Api["replaceNamespacedDaemonSetStatus"] = async (
+		request,
+	) =>
+		await this.handle(
+			"update",
+			"daemonsets",
+			"status",
+			request,
+			async () => await this.delegate.replaceNamespacedDaemonSetStatus(request),
+		);
+
 	replaceNamespacedStatefulSetStatus: AppsV1Api["replaceNamespacedStatefulSetStatus"] = async (
 		request,
 	) =>

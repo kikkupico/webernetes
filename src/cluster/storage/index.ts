@@ -17,5 +17,6 @@ export * from "./persistentvolume.js";
 export * from "./persistentvolumeclaim.js";
 export * from "./storageclass.js";
 export * from "./volumeattachment.js";
+export * from "./daemonset.js";
 export * from "./statefulset.js";
 export * from "./controllerrevision.js";

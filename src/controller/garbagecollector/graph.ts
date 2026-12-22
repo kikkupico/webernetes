@@ -11,6 +11,7 @@ import {
 export type ModeledObject =
 	| k8s.V1Deployment
 	| k8s.V1ReplicaSet
+	| k8s.V1DaemonSet
 	| k8s.V1StatefulSet
 	| k8s.V1ControllerRevision
 	| k8s.V1Node

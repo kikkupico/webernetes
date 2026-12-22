@@ -62,6 +62,7 @@ export class GraphBuilder {
 
 	private deploymentInformer: k8s.Informer<k8s.V1Deployment> | undefined;
 	private replicaSetInformer: k8s.Informer<k8s.V1ReplicaSet> | undefined;
+	private daemonSetInformer: k8s.Informer<k8s.V1DaemonSet> | undefined;
 	private statefulSetInformer: k8s.Informer<k8s.V1StatefulSet> | undefined;
 	private controllerRevisionInformer: k8s.Informer<k8s.V1ControllerRevision> | undefined;
 	private nodeInformer: k8s.Informer<k8s.V1Node> | undefined;
@@ -79,6 +80,7 @@ export class GraphBuilder {
 	private endpointSliceInformer: k8s.Informer<k8s.V1EndpointSlice> | undefined;
 	private readonly deployments = new Map<string, k8s.V1Deployment>();
 	private readonly replicaSets = new Map<string, k8s.V1ReplicaSet>();
+	private readonly daemonSets = new Map<string, k8s.V1DaemonSet>();
 	private readonly statefulSets = new Map<string, k8s.V1StatefulSet>();
 	private readonly controllerRevisions = new Map<string, k8s.V1ControllerRevision>();
 	private readonly nodes = new Map<string, k8s.V1Node>();
@@ -139,6 +141,7 @@ export class GraphBuilder {
 			this.closeStopCh();
 			await this.deploymentInformer?.stop();
 			await this.replicaSetInformer?.stop();
+			await this.daemonSetInformer?.stop();
 			await this.statefulSetInformer?.stop();
 			await this.controllerRevisionInformer?.stop();
 			await this.nodeInformer?.stop();
@@ -211,6 +214,11 @@ export class GraphBuilder {
 			"/apis/discovery.k8s.io/v1/endpointslices",
 			async () => await this.api.discoveryv1.listEndpointSliceForAllNamespaces(),
 		);
+		this.daemonSetInformer = k8s.makeInformer(
+			this.kubeConfig,
+			"/apis/apps/v1/daemonsets",
+			async () => await this.api.appsv1.listDaemonSetForAllNamespaces(),
+		);
 		this.statefulSetInformer = k8s.makeInformer(
 			this.kubeConfig,
 			"/apis/apps/v1/statefulsets",
@@ -269,6 +277,7 @@ export class GraphBuilder {
 
 		this.watch(this.deploymentInformer, this.deployments);
 		this.watch(this.replicaSetInformer, this.replicaSets);
+		this.watch(this.daemonSetInformer, this.daemonSets);
 		this.watch(this.statefulSetInformer, this.statefulSets);
 		this.watch(this.controllerRevisionInformer, this.controllerRevisions);
 		this.watch(this.nodeInformer, this.nodes);
@@ -287,6 +296,7 @@ export class GraphBuilder {
 
 		await this.deploymentInformer.start();
 		await this.replicaSetInformer.start();
+		await this.daemonSetInformer.start();
 		await this.statefulSetInformer.start();
 		await this.controllerRevisionInformer.start();
 		await this.nodeInformer.start();
@@ -330,6 +340,7 @@ export class GraphBuilder {
 		return [
 			...this.deployments.values(),
 			...this.replicaSets.values(),
+			...this.daemonSets.values(),
 			...this.statefulSets.values(),
 			...this.controllerRevisions.values(),
 			...this.nodes.values(),
@@ -360,6 +371,9 @@ export class GraphBuilder {
 		}
 		if (apiVersion === "apps/v1" && kind === "ReplicaSet") {
 			return this.replicaSets.get(key);
+		}
+		if (apiVersion === "apps/v1" && kind === "DaemonSet") {
+			return this.daemonSets.get(key);
 		}
 		if (apiVersion === "apps/v1" && kind === "StatefulSet") {
 			return this.statefulSets.get(key);
@@ -421,6 +435,10 @@ export class GraphBuilder {
 		}
 		if (identity.apiVersion === "apps/v1" && identity.kind === "ReplicaSet") {
 			this.replicaSets.set(key, object as k8s.V1ReplicaSet);
+			return;
+		}
+		if (identity.apiVersion === "apps/v1" && identity.kind === "DaemonSet") {
+			this.daemonSets.set(key, object as k8s.V1DaemonSet);
 			return;
 		}
 		if (identity.apiVersion === "apps/v1" && identity.kind === "StatefulSet") {

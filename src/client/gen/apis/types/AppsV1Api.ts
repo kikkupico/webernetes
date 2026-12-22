@@ -7,7 +7,9 @@ import {
 	V1ReplicaSet,
 	V1ReplicaSetList,
 	V1Scale,
+	V1DaemonSet,
 	V1StatefulSet,
+	V1DaemonSetList,
 	V1StatefulSetList,
 	V1Status,
 } from "../../models/index.js";
@@ -197,13 +199,28 @@ export interface AppsV1ApiReplaceNamespacedReplicaSetStatusRequest extends Write
 	body: V1ReplicaSet;
 }
 
+export interface AppsV1ApiCreateNamespacedDaemonSetRequest extends WriteRequest {
+	namespace: string;
+	body: V1DaemonSet;
+}
+
 export interface AppsV1ApiCreateNamespacedStatefulSetRequest extends WriteRequest {
 	namespace: string;
 	body: V1StatefulSet;
 }
 
+export interface AppsV1ApiDeleteCollectionNamespacedDaemonSetRequest
+	extends ListRequest, DeleteRequest {
+	namespace: string;
+}
+
 export interface AppsV1ApiDeleteCollectionNamespacedStatefulSetRequest
 	extends ListRequest, DeleteRequest {
+	namespace: string;
+}
+
+export interface AppsV1ApiDeleteNamespacedDaemonSetRequest extends DeleteRequest {
+	name: string;
 	namespace: string;
 }
 
@@ -212,10 +229,22 @@ export interface AppsV1ApiDeleteNamespacedStatefulSetRequest extends DeleteReque
 	namespace: string;
 }
 
+export interface AppsV1ApiListDaemonSetForAllNamespacesRequest extends ListRequest {}
+
 export interface AppsV1ApiListStatefulSetForAllNamespacesRequest extends ListRequest {}
+
+export interface AppsV1ApiListNamespacedDaemonSetRequest extends ListRequest {
+	namespace: string;
+}
 
 export interface AppsV1ApiListNamespacedStatefulSetRequest extends ListRequest {
 	namespace: string;
+}
+
+export interface AppsV1ApiPatchNamespacedDaemonSetRequest extends PatchRequest {
+	name: string;
+	namespace: string;
+	body: unknown;
 }
 
 export interface AppsV1ApiPatchNamespacedStatefulSetRequest extends PatchRequest {
@@ -230,10 +259,22 @@ export interface AppsV1ApiPatchNamespacedStatefulSetScaleRequest extends PatchRe
 	body: unknown;
 }
 
+export interface AppsV1ApiPatchNamespacedDaemonSetStatusRequest extends PatchRequest {
+	name: string;
+	namespace: string;
+	body: unknown;
+}
+
 export interface AppsV1ApiPatchNamespacedStatefulSetStatusRequest extends PatchRequest {
 	name: string;
 	namespace: string;
 	body: unknown;
+}
+
+export interface AppsV1ApiReadNamespacedDaemonSetRequest {
+	name: string;
+	namespace: string;
+	pretty?: string;
 }
 
 export interface AppsV1ApiReadNamespacedStatefulSetRequest {
@@ -248,10 +289,22 @@ export interface AppsV1ApiReadNamespacedStatefulSetScaleRequest {
 	pretty?: string;
 }
 
+export interface AppsV1ApiReadNamespacedDaemonSetStatusRequest {
+	name: string;
+	namespace: string;
+	pretty?: string;
+}
+
 export interface AppsV1ApiReadNamespacedStatefulSetStatusRequest {
 	name: string;
 	namespace: string;
 	pretty?: string;
+}
+
+export interface AppsV1ApiReplaceNamespacedDaemonSetRequest extends WriteRequest {
+	name: string;
+	namespace: string;
+	body: V1DaemonSet;
 }
 
 export interface AppsV1ApiReplaceNamespacedStatefulSetRequest extends WriteRequest {
@@ -264,6 +317,12 @@ export interface AppsV1ApiReplaceNamespacedStatefulSetScaleRequest extends Write
 	name: string;
 	namespace: string;
 	body: V1Scale;
+}
+
+export interface AppsV1ApiReplaceNamespacedDaemonSetStatusRequest extends WriteRequest {
+	name: string;
+	namespace: string;
+	body: V1DaemonSet;
 }
 
 export interface AppsV1ApiReplaceNamespacedStatefulSetStatusRequest extends WriteRequest {
@@ -426,26 +485,50 @@ export interface AppsV1Api {
 		options?: unknown,
 	): Promise<V1ReplicaSet>;
 
+	createNamespacedDaemonSet(
+		request: AppsV1ApiCreateNamespacedDaemonSetRequest,
+		options?: unknown,
+	): Promise<V1DaemonSet>;
 	createNamespacedStatefulSet(
 		request: AppsV1ApiCreateNamespacedStatefulSetRequest,
 		options?: unknown,
 	): Promise<V1StatefulSet>;
+	deleteCollectionNamespacedDaemonSet(
+		request: AppsV1ApiDeleteCollectionNamespacedDaemonSetRequest,
+		options?: unknown,
+	): Promise<V1Status>;
 	deleteCollectionNamespacedStatefulSet(
 		request: AppsV1ApiDeleteCollectionNamespacedStatefulSetRequest,
+		options?: unknown,
+	): Promise<V1Status>;
+	deleteNamespacedDaemonSet(
+		request: AppsV1ApiDeleteNamespacedDaemonSetRequest,
 		options?: unknown,
 	): Promise<V1Status>;
 	deleteNamespacedStatefulSet(
 		request: AppsV1ApiDeleteNamespacedStatefulSetRequest,
 		options?: unknown,
 	): Promise<V1Status>;
+	listDaemonSetForAllNamespaces(
+		request?: AppsV1ApiListDaemonSetForAllNamespacesRequest,
+		options?: unknown,
+	): Promise<V1DaemonSetList>;
 	listStatefulSetForAllNamespaces(
 		request?: AppsV1ApiListStatefulSetForAllNamespacesRequest,
 		options?: unknown,
 	): Promise<V1StatefulSetList>;
+	listNamespacedDaemonSet(
+		request: AppsV1ApiListNamespacedDaemonSetRequest,
+		options?: unknown,
+	): Promise<V1DaemonSetList>;
 	listNamespacedStatefulSet(
 		request: AppsV1ApiListNamespacedStatefulSetRequest,
 		options?: unknown,
 	): Promise<V1StatefulSetList>;
+	patchNamespacedDaemonSet(
+		request: AppsV1ApiPatchNamespacedDaemonSetRequest,
+		options?: unknown,
+	): Promise<V1DaemonSet>;
 	patchNamespacedStatefulSet(
 		request: AppsV1ApiPatchNamespacedStatefulSetRequest,
 		options?: unknown,
@@ -454,10 +537,18 @@ export interface AppsV1Api {
 		request: AppsV1ApiPatchNamespacedStatefulSetScaleRequest,
 		options?: unknown,
 	): Promise<V1Scale>;
+	patchNamespacedDaemonSetStatus(
+		request: AppsV1ApiPatchNamespacedDaemonSetStatusRequest,
+		options?: unknown,
+	): Promise<V1DaemonSet>;
 	patchNamespacedStatefulSetStatus(
 		request: AppsV1ApiPatchNamespacedStatefulSetStatusRequest,
 		options?: unknown,
 	): Promise<V1StatefulSet>;
+	readNamespacedDaemonSet(
+		request: AppsV1ApiReadNamespacedDaemonSetRequest,
+		options?: unknown,
+	): Promise<V1DaemonSet>;
 	readNamespacedStatefulSet(
 		request: AppsV1ApiReadNamespacedStatefulSetRequest,
 		options?: unknown,
@@ -466,10 +557,18 @@ export interface AppsV1Api {
 		request: AppsV1ApiReadNamespacedStatefulSetScaleRequest,
 		options?: unknown,
 	): Promise<V1Scale>;
+	readNamespacedDaemonSetStatus(
+		request: AppsV1ApiReadNamespacedDaemonSetStatusRequest,
+		options?: unknown,
+	): Promise<V1DaemonSet>;
 	readNamespacedStatefulSetStatus(
 		request: AppsV1ApiReadNamespacedStatefulSetStatusRequest,
 		options?: unknown,
 	): Promise<V1StatefulSet>;
+	replaceNamespacedDaemonSet(
+		request: AppsV1ApiReplaceNamespacedDaemonSetRequest,
+		options?: unknown,
+	): Promise<V1DaemonSet>;
 	replaceNamespacedStatefulSet(
 		request: AppsV1ApiReplaceNamespacedStatefulSetRequest,
 		options?: unknown,
@@ -478,6 +577,11 @@ export interface AppsV1Api {
 		request: AppsV1ApiReplaceNamespacedStatefulSetScaleRequest,
 		options?: unknown,
 	): Promise<V1Scale>;
+	replaceNamespacedDaemonSetStatus(
+		request: AppsV1ApiReplaceNamespacedDaemonSetStatusRequest,
+		options?: unknown,
+	): Promise<V1DaemonSet>;
+
 	replaceNamespacedStatefulSetStatus(
 		request: AppsV1ApiReplaceNamespacedStatefulSetStatusRequest,
 		options?: unknown,

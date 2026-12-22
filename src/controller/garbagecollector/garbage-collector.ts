@@ -478,6 +478,9 @@ export class GarbageCollector {
 			if (item.apiVersion === "apps/v1" && item.kind === "ReplicaSet") {
 				return [await this.api.appsv1.readNamespacedReplicaSet(item), undefined];
 			}
+			if (item.apiVersion === "apps/v1" && item.kind === "DaemonSet") {
+				return [await this.api.appsv1.readNamespacedDaemonSet(item), undefined];
+			}
 			if (item.apiVersion === "apps/v1" && item.kind === "StatefulSet") {
 				return [await this.api.appsv1.readNamespacedStatefulSet(item), undefined];
 			}
@@ -656,6 +659,14 @@ export class GarbageCollector {
 				);
 				this.dependencyGraphBuilder.cacheObject(replicaSet);
 				return [replicaSet, undefined];
+			}
+			if (identity.apiVersion === "apps/v1" && identity.kind === "DaemonSet") {
+				const daemonSet = await this.api.appsv1.patchNamespacedDaemonSet(
+					{ name: identity.name, namespace: identity.namespace, body },
+					options,
+				);
+				this.dependencyGraphBuilder.cacheObject(daemonSet);
+				return [daemonSet, undefined];
 			}
 			if (identity.apiVersion === "apps/v1" && identity.kind === "StatefulSet") {
 				const statefulSet = await this.api.appsv1.patchNamespacedStatefulSet(
@@ -862,6 +873,18 @@ export class GarbageCollector {
 					mutate(latest);
 					this.dependencyGraphBuilder.cacheObject(
 						await this.api.appsv1.replaceNamespacedReplicaSet({
+							name: identity.name,
+							namespace: identity.namespace,
+							body: latest,
+						}),
+					);
+					return;
+				}
+				if (identity.apiVersion === "apps/v1" && identity.kind === "DaemonSet") {
+					const latest = await this.api.appsv1.readNamespacedDaemonSet(identity);
+					mutate(latest);
+					this.dependencyGraphBuilder.cacheObject(
+						await this.api.appsv1.replaceNamespacedDaemonSet({
 							name: identity.name,
 							namespace: identity.namespace,
 							body: latest,
@@ -1092,6 +1115,15 @@ export class GarbageCollector {
 				});
 				return undefined;
 			}
+			if (identity.apiVersion === "apps/v1" && identity.kind === "DaemonSet") {
+				await this.api.appsv1.deleteNamespacedDaemonSet({
+					name: identity.name,
+					namespace: identity.namespace,
+					propagationPolicy,
+					body,
+				});
+				return undefined;
+			}
 			if (identity.apiVersion === "apps/v1" && identity.kind === "StatefulSet") {
 				await this.api.appsv1.deleteNamespacedStatefulSet({
 					name: identity.name,
@@ -1252,6 +1284,9 @@ function resourceIsNamespaced(reference: k8s.V1OwnerReference): boolean {
 		return true;
 	}
 	if (reference.apiVersion === "apps/v1" && reference.kind === "ReplicaSet") {
+		return true;
+	}
+	if (reference.apiVersion === "apps/v1" && reference.kind === "DaemonSet") {
 		return true;
 	}
 	if (reference.apiVersion === "apps/v1" && reference.kind === "StatefulSet") {

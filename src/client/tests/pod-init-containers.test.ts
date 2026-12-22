@@ -162,6 +162,7 @@ kubernetes.describe("Pod init containers", ({ core, helpers }) => {
 			expect(initStates(now)).toEqual(["running", "PodInitializing"]);
 			expect(now.status?.initContainerStatuses?.[0]?.started).toBe(false);
 		});
+		await helpers.advanceTime?.(3000);
 		await waitFor(async () => {
 			const now = await readPod(pod);
 			expect(now.status?.phase).toBe("Running");

@@ -30,6 +30,7 @@ import { ReplicaSetController } from "./images/replicaset-controller.js";
 import { Scheduler } from "./images/scheduler.js";
 import { PVController } from "./images/pv-controller.js";
 import { AttachDetachController } from "./images/attach-detach-controller.js";
+import { DaemonSetController } from "./images/daemonset-controller.js";
 import { StatefulSetController } from "./images/statefulset-controller.js";
 import { type NodePortRange, ServiceStore } from "./storage/index.js";
 import { applyResources, type ClusterApplyResource, type ClusterApplyResult } from "./apply.js";
@@ -71,6 +72,7 @@ export interface ClusterInformerResources {
 	deployments: k8s.V1Deployment;
 	pods: k8s.V1Pod;
 	replicasets: k8s.V1ReplicaSet;
+	daemonsets: k8s.V1DaemonSet;
 	statefulsets: k8s.V1StatefulSet;
 	controllerrevisions: k8s.V1ControllerRevision;
 	services: k8s.V1Service;
@@ -319,6 +321,7 @@ export class Cluster extends EventEmitter {
 		this.imageRegistry.register(ReplicaSetController);
 		this.imageRegistry.register(PVController);
 		this.imageRegistry.register(AttachDetachController);
+		this.imageRegistry.register(DaemonSetController);
 		this.imageRegistry.register(StatefulSetController);
 		this.imageRegistry.register(NodeLifecycleController);
 		this.imageRegistry.register(TaintEvictionController);
@@ -381,6 +384,10 @@ export class Cluster extends EventEmitter {
 		await this.createControlPlanePod(
 			"attach-detach-controller",
 			"webernetes/attach-detach-controller:latest",
+		);
+		await this.createControlPlanePod(
+			"daemonset-controller",
+			"webernetes/daemonset-controller:latest",
 		);
 		await this.createControlPlanePod(
 			"statefulset-controller",
@@ -688,6 +695,7 @@ function clusterResourcePath(resource: ClusterInformerResource, namespace?: stri
 	if (
 		resource === "deployments" ||
 		resource === "replicasets" ||
+		resource === "daemonsets" ||
 		resource === "statefulsets" ||
 		resource === "controllerrevisions"
 	) {
@@ -774,6 +782,14 @@ async function clusterListResource<TResource extends ClusterInformerResource>(
 						...listOptions,
 					})
 				: await cluster.api.appsv1.listReplicaSetForAllNamespaces(listOptions);
+			break;
+		case "daemonsets":
+			list = options.namespace
+				? await cluster.api.appsv1.listNamespacedDaemonSet({
+						namespace: options.namespace,
+						...listOptions,
+					})
+				: await cluster.api.appsv1.listDaemonSetForAllNamespaces(listOptions);
 			break;
 		case "statefulsets":
 			list = options.namespace

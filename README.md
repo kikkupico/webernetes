@@ -177,7 +177,8 @@ What's not supported yet:
 
 - Ephemeral containers.
 - gRPC probing.
-- Any sort of affinity rules.
+- Affinity rules, other than what `requiredDuringSchedulingIgnoredDuringExecution`
+  asks of the node.
 - Resource limits. Requests count when a `Pod` is scheduled, and that's all.
 - Probably a lot of other things, but those are the big ones that come to mind.
 
@@ -238,6 +239,12 @@ place and largely at parity with the upstream Kubernetes ReplicaSet controller.
 Supported, including `RollingUpdate` and `Recreate` strategies. Deployment
 controller is in place and largely at parity with the upstream Kubernetes
 Deployment controller.
+
+### DaemonSets
+
+Supported, including `RollingUpdate` (with `maxSurge`) and `OnDelete`. As in
+Kubernetes, the controller decides which nodes get a `Pod` and pins each one to
+its node with node affinity, and the scheduler does the binding.
 
 ## Development
 

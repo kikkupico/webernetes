@@ -116,6 +116,17 @@ export class NamespaceController extends BaseImage {
 			},
 			{
 				list: async (namespace) =>
+					(await ctx.api.appsv1.listNamespacedDaemonSet({ namespace })).items,
+				delete: async (name, namespace) =>
+					await ctx.api.appsv1.deleteNamespacedDaemonSet({
+						name,
+						namespace,
+						propagationPolicy: "Background",
+						body: { propagationPolicy: "Background" },
+					}),
+			},
+			{
+				list: async (namespace) =>
 					(await ctx.api.appsv1.listNamespacedStatefulSet({ namespace })).items,
 				delete: async (name, namespace) =>
 					await ctx.api.appsv1.deleteNamespacedStatefulSet({

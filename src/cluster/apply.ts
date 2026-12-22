@@ -32,6 +32,7 @@ export type ClusterApplyResource =
 	| AppsApplyResource<k8s.V1ControllerRevision, "ControllerRevision">
 	| AppsApplyResource<k8s.V1Deployment, "Deployment">
 	| AppsApplyResource<k8s.V1ReplicaSet, "ReplicaSet">
+	| AppsApplyResource<k8s.V1DaemonSet, "DaemonSet">
 	| AppsApplyResource<k8s.V1StatefulSet, "StatefulSet">
 	| CoreApplyResource<k8s.V1ConfigMap, "ConfigMap">
 	| CoreApplyResource<k8s.V1Namespace, "Namespace">
@@ -155,6 +156,15 @@ async function applyResource(
 			(req) => cluster.api.storagev1.createVolumeAttachment(req),
 		);
 	}
+	if (isDaemonSet(resource)) {
+		return await applyNamespacedResource(
+			cluster,
+			resource,
+			(req) => cluster.api.appsv1.readNamespacedDaemonSet(req),
+			(req, opts) => cluster.api.appsv1.patchNamespacedDaemonSet(req, opts),
+			(req) => cluster.api.appsv1.createNamespacedDaemonSet(req),
+		);
+	}
 	if (isStatefulSet(resource)) {
 		return await applyNamespacedResource(
 			cluster,
@@ -198,6 +208,10 @@ function isDeployment(resource: KubernetesObject): resource is k8s.V1Deployment 
 
 function isReplicaSet(resource: KubernetesObject): resource is k8s.V1ReplicaSet {
 	return resourceKey(resource) === "apps/v1/ReplicaSet";
+}
+
+function isDaemonSet(resource: KubernetesObject): resource is k8s.V1DaemonSet {
+	return resourceKey(resource) === "apps/v1/DaemonSet";
 }
 
 function isStatefulSet(resource: KubernetesObject): resource is k8s.V1StatefulSet {

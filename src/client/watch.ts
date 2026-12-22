@@ -18,6 +18,7 @@ import {
 	ReplicaSetStore,
 	SecretStore,
 	ServiceStore,
+	DaemonSetStore,
 	StatefulSetStore,
 	Storable,
 	StorageClassStore,
@@ -104,6 +105,8 @@ function storeFromKind(kind: string, config: KubeConfig): Store<Storable> {
 			return new StorageClassStore(config.options.ctx, etcd);
 		case "volumeattachments":
 			return new VolumeAttachmentStore(config.options.ctx, etcd);
+		case "daemonsets":
+			return new DaemonSetStore(config.options.ctx, etcd);
 		case "statefulsets":
 			return new StatefulSetStore(config.options.ctx, etcd);
 		case "controllerrevisions":

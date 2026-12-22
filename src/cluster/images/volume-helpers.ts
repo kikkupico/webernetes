@@ -95,6 +95,18 @@ function matchesRequirement(
 	}
 }
 
+// Models component-helpers/scheduling/corev1/nodeaffinity: a term that asks for nothing matches nothing.
+export function nodeMatchesNodeSelector(
+	node: V1Node,
+	terms: readonly V1NodeSelectorTerm[],
+): boolean {
+	return terms.some(
+		(term) =>
+			(term.matchExpressions?.length || term.matchFields?.length) &&
+			nodeMatchesSelectorTerm(node, term),
+	);
+}
+
 function nodeMatchesSelectorTerm(node: V1Node, term: V1NodeSelectorTerm): boolean {
 	const labels = effectiveNodeLabels(node);
 	for (const expr of term.matchExpressions ?? []) {

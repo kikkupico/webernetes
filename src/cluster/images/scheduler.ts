@@ -4,7 +4,7 @@ import { retryConflicts } from "../../retry.js";
 import type { EventRecorder } from "../../client-go/tools/record/event.js";
 import { EventRecorderImpl } from "../events.js";
 import type { ProcessContext } from "../cri/index.js";
-import { toleratesTaint } from "../../util/taints/taints.js";
+import { taintNodeUnschedulable, toleratesTaint } from "../../util/taints/taints.js";
 import { BaseImage } from "./base.js";
 import { fits } from "../scheduler/plugins/noderesources/fit.js";
 import { Mutex } from "../../go/sync/mutex.js";
@@ -13,6 +13,7 @@ import {
 	SELECTED_NODE_ANNOTATION,
 	effectiveNodeLabels,
 	nodeMatchesAllowedTopologies,
+	nodeMatchesNodeSelector,
 	nodeMatchesVolumeNodeAffinity,
 	pvMatchesClaim,
 	resolveClaimStorageClassName,
@@ -34,6 +35,53 @@ function hasUntoleratedTaint(node: k8s.V1Node, pod: V1Pod): boolean {
 	);
 }
 
+// Models pkg/scheduler/framework/plugins/nodeunschedulable: cordoning keeps out the
+// pods that do not tolerate it. Those of a DaemonSet do.
+function isUnschedulableFor(node: k8s.V1Node, pod: V1Pod): boolean {
+	const taint = { key: taintNodeUnschedulable, effect: "NoSchedule" };
+	return (
+		Boolean(node.spec?.unschedulable) &&
+		!(pod.spec?.tolerations ?? []).some((toleration) => toleratesTaint(toleration, taint))
+	);
+}
+
+/** What the pod's nodeSelector and required node affinity ask of the node. */
+export function matchesNodeAffinity(node: k8s.V1Node, spec: k8s.V1PodSpec | undefined): boolean {
+	const labels = effectiveNodeLabels(node);
+	if (Object.entries(spec?.nodeSelector ?? {}).some(([key, value]) => labels[key] !== value)) {
+		return false;
+	}
+	const required = spec?.affinity?.nodeAffinity?.requiredDuringSchedulingIgnoredDuringExecution;
+	return !required || nodeMatchesNodeSelector(node, required.nodeSelectorTerms);
+}
+
+// Models pkg/scheduler/framework/plugins/nodeaffinity PreFilter: the only nodes
+// worth a look, if every term of the pod's affinity names them.
+function namedNodes(pod: V1Pod): Set<string> | undefined {
+	const terms =
+		pod.spec?.affinity?.nodeAffinity?.requiredDuringSchedulingIgnoredDuringExecution
+			?.nodeSelectorTerms;
+	if (!terms?.length) {
+		return undefined;
+	}
+	const names = new Set<string>();
+	for (const term of terms) {
+		const fields = (term.matchFields ?? []).filter(
+			(field) => field.key === "metadata.name" && field.operator === "In",
+		);
+		if (fields.length === 0) {
+			return undefined;
+		}
+		const [first, ...rest] = fields.map((field) => field.values ?? []);
+		for (const name of first ?? []) {
+			if (rest.every((values) => values.includes(name))) {
+				names.add(name);
+			}
+		}
+	}
+	return names;
+}
+
 interface PodVolumeClaims {
 	/** The volume each bound claim names; undefined where that volume does not exist. */
 	bound: Array<k8s.V1PersistentVolume | undefined>;
@@ -53,14 +101,16 @@ function unfitReasons(
 	podsOnNode: readonly V1Pod[],
 	claims: PodVolumeClaims,
 ): string[] {
-	if (node.spec?.unschedulable) {
+	if (namedNodes(pod)?.has(node.metadata?.name ?? "") === false) {
+		return ["node(s) didn't satisfy plugin(s) [NodeAffinity]"];
+	}
+	if (isUnschedulableFor(node, pod)) {
 		return ["node(s) were unschedulable"];
 	}
 	if (hasUntoleratedTaint(node, pod)) {
 		return ["node(s) had untolerated taint(s)"];
 	}
-	const labels = effectiveNodeLabels(node);
-	if (Object.entries(pod.spec?.nodeSelector ?? {}).some(([key, value]) => labels[key] !== value)) {
+	if (!matchesNodeAffinity(node, pod.spec)) {
 		return ["node(s) didn't match Pod's node affinity/selector"];
 	}
 	const insufficient = fits(pod, node, podsOnNode);
