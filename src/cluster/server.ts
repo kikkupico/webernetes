@@ -11,6 +11,7 @@ import {
 import { EventRecorderImpl } from "./events.js";
 import { Kubelet, newMainKubelet, NoopPodStartupSLIObserver } from "./kubelet/index.js";
 import type { Runtime as KubeletRuntime } from "./kubelet/container/index.js";
+import type { NodeCapacity } from "./kubelet/nodestatus/index.js";
 import type { KubeletConfiguration } from "./kubelet/apis/config/index.js";
 import * as context from "../go/context.js";
 import type { V1Node } from "../client/index.js";
@@ -23,13 +24,24 @@ export interface ServerOptions {
 	dnsConfig: DnsConfig;
 	/** The node's disk. Pass the old server's when a node restarts, so what was on it is still there. */
 	hostFs?: VirtualFileSystem;
+	/** What the machine has. Resources left out get the simulator's default. */
+	capacity?: NodeCapacity;
 }
+
+/** A small machine, with Kubernetes' own default of 110 pods. */
+const DEFAULT_NODE_CAPACITY: NodeCapacity = {
+	cpu: "4",
+	memory: "8Gi",
+	"ephemeral-storage": "40Gi",
+	pods: "110",
+};
 
 export class Server {
 	name: string;
 	podCIDR: string;
 	ipAddresses: string[];
 	dnsConfig: DnsConfig;
+	capacity: NodeCapacity;
 	cluster: Cluster;
 	node: V1Node;
 	kubelet: Kubelet;
@@ -53,6 +65,7 @@ export class Server {
 			searches: [...options.dnsConfig.searches],
 			options: [...options.dnsConfig.options],
 		};
+		this.capacity = { ...DEFAULT_NODE_CAPACITY, ...options.capacity };
 		this.cluster = cluster;
 		const now = cluster.clock.now();
 		this.node = {
@@ -66,6 +79,8 @@ export class Server {
 				podCIDR: this.podCIDR,
 			},
 			status: {
+				capacity: { ...this.capacity },
+				allocatable: { ...this.capacity },
 				addresses: [
 					...this.ipAddresses.map((address) => ({ type: "InternalIP", address })),
 					{ type: "Hostname", address: this.name },
@@ -113,6 +128,7 @@ export class Server {
 				remoteImageService: this.imageService,
 				network: this.network,
 				node: this.node,
+				capacity: this.capacity,
 				hostDNSConfig: this.dnsConfig,
 				hostFs: this.hostFs,
 				pvVolumes: cluster.pvVolumes,

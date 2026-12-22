@@ -2,6 +2,7 @@
  * SPDX-License-Identifier: Apache-2.0
  * Derived from Kubernetes, translated and modified for Webernetes.
  */
+import { parseQuantity } from "../../../../../../apimachinery/pkg/api/resource/quantity.js";
 import type { V1Container, V1Pod, V1ResourceRequirements } from "../../../../../../client/index.js";
 
 type ResourceList = NonNullable<V1ResourceRequirements["requests"]>;
@@ -127,57 +128,13 @@ function hasAll(values: Set<string>, ...required: string[]): boolean {
 	return required.every((value) => values.has(value));
 }
 
-// Upstream uses k8s.io/apimachinery/pkg/api/resource.Quantity for Sign, Add,
-// DeepCopy, and Cmp. The simulator stores generated quantities as strings, so
-// this is a scoped parser for QoS CPU/memory comparisons until Quantity is
-// mirrored locally.
-function quantitySign(quantity: number): -1 | 0 | 1 {
-	if (quantity === 0) {
-		return 0;
-	}
-	return quantity > 0 ? 1 : -1;
+// Upstream adds and compares Quantities. CPU is counted here in thousandths and
+// memory in bytes.
+function quantitySign(quantity: number): number {
+	return Math.sign(quantity);
 }
 
-function quantityValue(resourceName: string, quantity: string): number {
-	const trimmed = quantity.trim();
-	if (trimmed === "") {
-		return 0;
-	}
-	if (resourceName === "cpu") {
-		return cpuQuantityValue(trimmed);
-	}
-	return memoryQuantityValue(trimmed);
-}
-
-function cpuQuantityValue(quantity: string): number {
-	if (quantity.endsWith("m")) {
-		return Number(quantity.slice(0, -1));
-	}
-	return Number(quantity) * 1000;
-}
-
-function memoryQuantityValue(quantity: string): number {
-	const match = quantity.match(/^(-?\d+(?:\.\d+)?)([KMGTPE]i?|m?)?$/u);
-	if (!match) {
-		return Number(quantity);
-	}
-	const value = Number(match[1]);
-	const suffix = match[2] ?? "";
-	const multipliers: Record<string, number> = {
-		"": 1,
-		m: 0.001,
-		K: 1000,
-		Ki: 1024,
-		M: 1000 ** 2,
-		Mi: 1024 ** 2,
-		G: 1000 ** 3,
-		Gi: 1024 ** 3,
-		T: 1000 ** 4,
-		Ti: 1024 ** 4,
-		P: 1000 ** 5,
-		Pi: 1024 ** 5,
-		E: 1000 ** 6,
-		Ei: 1024 ** 6,
-	};
-	return value * (multipliers[suffix] ?? 1);
+function quantityValue(resourceName: string, str: string): number {
+	const [quantity] = parseQuantity(str.trim());
+	return (resourceName === "cpu" ? quantity?.milliValue() : quantity?.value()) ?? 0;
 }

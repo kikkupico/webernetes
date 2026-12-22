@@ -205,4 +205,46 @@ both.describe("Scheduler", () => {
 			await cluster.close();
 		}
 	});
+
+	it("does not give a node more than it has, however fast the pods come", async () => {
+		const cluster = new Cluster({ nodes: 3, nodeCapacity: { cpu: "3" } });
+		await cluster.init();
+		const list = async () =>
+			(await cluster.api.corev1.listNamespacedPod({ namespace: "default" })).items;
+		try {
+			await Promise.all(
+				Array.from({ length: 9 }, (_, i) =>
+					cluster.api.corev1.createNamespacedPod({
+						namespace: "default",
+						body: {
+							metadata: { name: `burst-${i}` },
+							spec: {
+								restartPolicy: "Never",
+								terminationGracePeriodSeconds: 0,
+								containers: [
+									{
+										name: "app",
+										image: "busybox:1.36",
+										command: ["sleep", i === 0 ? "1" : "3600"],
+										resources: { requests: { cpu: "1100m" } },
+									},
+								],
+							},
+						},
+					}),
+				),
+			);
+			// burst-0 finishes and makes room for one more
+			await waitFor(async () => {
+				const pods = await list();
+				const running = pods.filter((pod) => pod.status?.phase === "Running");
+				expect(pods.filter((pod) => pod.status?.phase === "Succeeded")).toHaveLength(1);
+				expect(podCountsByNode(running)).toEqual({ "node-1": 2, "node-2": 2, "node-3": 2 });
+				expect(pods.filter((pod) => !pod.spec?.nodeName)).toHaveLength(2);
+			});
+			expect((await list()).filter((pod) => pod.status?.phase === "Failed")).toHaveLength(0);
+		} finally {
+			await cluster.close();
+		}
+	});
 });

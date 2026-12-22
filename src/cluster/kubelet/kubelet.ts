@@ -112,6 +112,7 @@ import {
 	type PodSyncHandler,
 	type PodSyncLoopHandler,
 } from "./lifecycle/index.js";
+import { type PodAdmitResult, admitPod } from "./lifecycle/predicate.js";
 import {
 	generateAllContainersRestartingCondition,
 	generateContainersReadyCondition,
@@ -204,6 +205,7 @@ export interface KubeletDependencies {
 	// Simulator-only dependencies.
 	network: ClusterNetwork;
 	node: V1Node;
+	capacity?: nodestatus.NodeCapacity;
 	hostDNSConfig?: DnsConfig;
 	hostFs?: VirtualFileSystem;
 	pvVolumes?: Map<string, VfsDir>;
@@ -224,6 +226,7 @@ interface KubeletOptions {
 	nodeLister: NodeLister;
 	nodeHasSynced: () => boolean;
 	cachedNode: V1Node | undefined;
+	capacity?: nodestatus.NodeCapacity;
 	podConfig: PodConfig;
 	sourcesReady: SourcesReady;
 	runtimeService: RuntimeService | undefined;
@@ -410,6 +413,7 @@ export function newMainKubelet(
 		nodeLister,
 		nodeHasSynced,
 		cachedNode: kubeDeps.node,
+		capacity: kubeDeps.capacity ?? {},
 		podConfig,
 		sourcesReady: newSourcesReady(podConfig.seenAllSources.bind(podConfig)),
 		runtimeService: kubeDeps.remoteRuntimeService,
@@ -594,6 +598,7 @@ export class Kubelet implements RuntimeHelper, PodDeletionSafetyProvider {
 	// Package-visible for upstream-parity tests that mirror kubelet.go.
 	nodeHasSynced: () => boolean;
 	cachedNode: V1Node | undefined;
+	private readonly capacity: nodestatus.NodeCapacity;
 	private readonly podConfig: PodConfig;
 	// Package-visible for upstream-parity tests that mirror kubelet_test.go.
 	sourcesReady: SourcesReady;
@@ -670,6 +675,7 @@ export class Kubelet implements RuntimeHelper, PodDeletionSafetyProvider {
 		this.nodeIPs = [...options.nodeIPs];
 		this.nodeStatusMaxImages = options.nodeStatusMaxImages;
 		this.cachedNode = options.cachedNode;
+		this.capacity = options.capacity ?? {};
 		this.nodeLister = options.nodeLister;
 		this.nodeHasSynced = options.nodeHasSynced;
 		this.podConfig = options.podConfig;
@@ -1428,9 +1434,19 @@ export class Kubelet implements RuntimeHelper, PodDeletionSafetyProvider {
 			if (!resolvedPod) {
 				continue;
 			}
-			// Kubernetes checks allocationManager admission here and calls
-			// rejectPod on rejection. The simulator does not model pod resource
-			// allocation, resize admission, or allocationManager state.
+			// Models kubernetes/pkg/kubelet/allocation/allocation_manager.go AddPod: a pod
+			// that is finished or on its way out is let through to its worker.
+			const uid = resolvedPod.metadata?.uid ?? "";
+			if (
+				!(await this.podWorkers.isPodTerminationRequested(uid)) &&
+				!isPodPhaseTerminal(resolvedPod.status?.phase)
+			) {
+				const { admit, reason, message } = await this.canAdmitPod(ctx, resolvedPod);
+				if (!admit) {
+					await this.rejectPod(ctx, resolvedPod, reason, message);
+					continue;
+				}
+			}
 			await this.podWorkers.updatePod(ctx, {
 				pod: resolvedPod,
 				mirrorPod,
@@ -1438,6 +1454,24 @@ export class Kubelet implements RuntimeHelper, PodDeletionSafetyProvider {
 				startTime: start,
 			});
 		}
+	}
+
+	// Models kubernetes/pkg/kubelet/allocation/allocation_manager.go canAdmitPod.
+	private async canAdmitPod(ctx: context.Context, pod: V1Pod): Promise<PodAdmitResult> {
+		const [node, err] = await this.getNodeAnyWay(ctx);
+		if (err || !node) {
+			return {
+				admit: false,
+				reason: "InvalidNodeInfo",
+				message: "Kubelet cannot get node info.",
+			};
+		}
+		const activePods = await this.filterOutInactivePods(this.podManager.getPods());
+		return admitPod(
+			pod,
+			node,
+			activePods.filter((other) => other.metadata?.uid !== pod.metadata?.uid),
+		);
 	}
 
 	// Models kubernetes/pkg/kubelet/kubelet.go HandlePodUpdates.
@@ -2403,8 +2437,7 @@ export class Kubelet implements RuntimeHelper, PodDeletionSafetyProvider {
 				false,
 				(nodeIP) => [nodeIP, nodeIP ? undefined : new Error("node IP is not configured")],
 			),
-			// MachineInfo is intentionally omitted: the simulator does not model
-			// cAdvisor, container managers, or node resource capacity.
+			nodestatus.machineInfo(this.capacity),
 			nodestatus.versionInfo(
 				() => [{ kernelVersion: "", containerOsVersion: "" }, undefined],
 				() => this.containerRuntime.type(),

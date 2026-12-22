@@ -28,6 +28,7 @@ import { StatefulSetController } from "./images/statefulset-controller.js";
 import { type NodePortRange, ServiceStore } from "./storage/index.js";
 import { applyResources, type ClusterApplyResource, type ClusterApplyResult } from "./apply.js";
 import type { KubeletConfiguration } from "./kubelet/apis/config/index.js";
+import type { NodeCapacity } from "./kubelet/nodestatus/index.js";
 import { buildPodFullName } from "./kubelet/container/index.js";
 import { withClock } from "../clock-context.js";
 import { MathRNG, type RNG, Xoshiro128StarStar } from "../rng.js";
@@ -114,6 +115,12 @@ export interface ClusterOptions {
 	 * the simulator defaults.
 	 */
 	kubeletConfiguration?: Partial<KubeletConfiguration>;
+	/**
+	 * What each node's machine has, by resource name. Defaults to 4 CPUs, 8Gi of
+	 * memory, 40Gi of ephemeral storage and 110 pods; a resource given here
+	 * replaces or adds to those.
+	 */
+	nodeCapacity?: NodeCapacity;
 	/**
 	 * How long the attach-detach controller waits for a node that is not Ready to
 	 * unmount a volume before it detaches the volume anyway. Defaults to
@@ -241,6 +248,7 @@ export class Cluster extends EventEmitter {
 				ipAddresses: [`192.168.${Math.floor(index / 254) + 1}.${(index % 254) + 1}`],
 				kubeletConfiguration,
 				dnsConfig: serverDNSConfig,
+				capacity: options.nodeCapacity,
 			});
 		});
 

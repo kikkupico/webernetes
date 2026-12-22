@@ -15,6 +15,8 @@ export {
 	withLatencyProvider,
 } from "./latency.js";
 export * from "./client/index.js";
+export { Quantity, parseQuantity } from "./apimachinery/pkg/api/resource/quantity.js";
+export { podRequests } from "./component-helpers/resource/helpers.js";
 export type { ClusterApplyResource, ClusterApplyResult } from "./cluster/apply.js";
 export type { Context } from "./go/context.js";
 export type { RNG } from "./rng.js";

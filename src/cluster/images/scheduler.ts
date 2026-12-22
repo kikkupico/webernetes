@@ -5,6 +5,7 @@ import type { EventRecorder } from "../../client-go/tools/record/event.js";
 import { EventRecorderImpl } from "../events.js";
 import type { ProcessContext } from "../cri/index.js";
 import { BaseImage } from "./base.js";
+import { fits } from "../scheduler/plugins/noderesources/fit.js";
 import { Mutex } from "../../go/sync/mutex.js";
 import * as time from "../../go/time.js";
 import {
@@ -62,9 +63,14 @@ interface PodVolumeClaims {
 /**
  * Why the pod cannot go on this node, in the words of the first scheduler plugin
  * that rejects it; empty if it can. The order is that of the default plugins:
- * NodeUnschedulable, TaintToleration, NodeAffinity, VolumeBinding.
+ * NodeUnschedulable, TaintToleration, NodeAffinity, NodeResourcesFit, VolumeBinding.
  */
-function unfitReasons(pod: V1Pod, node: k8s.V1Node, claims: PodVolumeClaims): string[] {
+function unfitReasons(
+	pod: V1Pod,
+	node: k8s.V1Node,
+	podsOnNode: readonly V1Pod[],
+	claims: PodVolumeClaims,
+): string[] {
 	if (node.spec?.unschedulable) {
 		return ["node(s) were unschedulable"];
 	}
@@ -74,6 +80,10 @@ function unfitReasons(pod: V1Pod, node: k8s.V1Node, claims: PodVolumeClaims): st
 	const labels = effectiveNodeLabels(node);
 	if (Object.entries(pod.spec?.nodeSelector ?? {}).some(([key, value]) => labels[key] !== value)) {
 		return ["node(s) didn't match Pod's node affinity/selector"];
+	}
+	const insufficient = fits(pod, node, podsOnNode);
+	if (insufficient.length > 0) {
+		return insufficient.map(({ reason }) => reason);
 	}
 	if (claims.bound.includes(undefined)) {
 		return ["node(s) unavailable due to one or more pvc(s) bound to non-existent pv(s)"];
@@ -118,7 +128,9 @@ export class Scheduler extends BaseImage {
 	private readonly pending = new Set<string>();
 	private readonly needsReschedule = new Set<string>();
 	private readonly knownPods = new Map<string, V1Pod>();
-	private readonly pendingBindingsByNode = new Map<string, number>();
+	// Models pkg/scheduler/backend/cache: pods given a node whose binding is still
+	// under way. They take up room on it already.
+	private readonly assumedPods = new Map<string, { pod: V1Pod; nodeName: string }>();
 	private readonly schedulingLock = new Mutex();
 	private readonly lastFailedReason = new Map<string, string>();
 
@@ -153,20 +165,6 @@ export class Scheduler extends BaseImage {
 			async () => await ctx.api.corev1.listNode(),
 		);
 
-		this.informer.on("add", (pod) => {
-			this.knownPods.set(podKey(pod), pod);
-			this.schedulePod(ctx, pod);
-		});
-		this.informer.on("update", (pod) => {
-			this.knownPods.set(podKey(pod), pod);
-			this.schedulePod(ctx, pod);
-		});
-		this.informer.on("delete", (pod) => {
-			const key = podKey(pod);
-			this.knownPods.delete(key);
-			this.lastFailedReason.delete(key);
-		});
-
 		const rescheduleUnboundPods = () => {
 			for (const pod of this.knownPods.values()) {
 				if (!pod.spec?.nodeName && !pod.metadata?.deletionTimestamp) {
@@ -174,6 +172,28 @@ export class Scheduler extends BaseImage {
 				}
 			}
 		};
+		this.informer.on("add", (pod) => {
+			this.knownPods.set(podKey(pod), pod);
+			this.schedulePod(ctx, pod);
+		});
+		this.informer.on("update", (pod) => {
+			const wasTerminal = isTerminalPod(this.knownPods.get(podKey(pod)));
+			this.knownPods.set(podKey(pod), pod);
+			this.schedulePod(ctx, pod);
+			if (pod.spec?.nodeName && isTerminalPod(pod) && !wasTerminal) {
+				rescheduleUnboundPods();
+			}
+		});
+		this.informer.on("delete", (pod) => {
+			const key = podKey(pod);
+			this.knownPods.delete(key);
+			this.lastFailedReason.delete(key);
+			// what it had requested is free again
+			if (pod.spec?.nodeName) {
+				rescheduleUnboundPods();
+			}
+		});
+
 		this.pvcInformer.on("add", rescheduleUnboundPods);
 		this.pvcInformer.on("update", rescheduleUnboundPods);
 		this.pvInformer.on("add", rescheduleUnboundPods);
@@ -241,7 +261,7 @@ export class Scheduler extends BaseImage {
 		const selection = await this.schedulingLock.withLock(async () => {
 			const res = await this.selectNodeAndClaims(ctx, pod);
 			if (res.nodeName) {
-				this.reserveBinding(res.nodeName);
+				this.assumedPods.set(podKey(pod), { pod, nodeName: res.nodeName });
 			}
 			return res;
 		});
@@ -295,7 +315,7 @@ export class Scheduler extends BaseImage {
 				bound = await ctx.api.corev1.readNamespacedPod({ name, namespace });
 			});
 		} finally {
-			this.releaseBinding(selection.nodeName);
+			this.assumedPods.delete(podKey(pod));
 		}
 		if (bound) {
 			this.lastFailedReason.delete(podKey(pod));
@@ -337,8 +357,14 @@ export class Scheduler extends BaseImage {
 		// Models pkg/scheduler/framework/types.go FitError: how many nodes each reason ruled out.
 		const reasonCounts = new Map<string, number>();
 		const candidateNames: string[] = [];
+		const podsByNode = await this.podsByNode(ctx);
 		for (const node of allNodes) {
-			const reasons = unfitReasons(pod, node, claims);
+			const reasons = unfitReasons(
+				pod,
+				node,
+				podsByNode.get(node.metadata?.name ?? "") ?? [],
+				claims,
+			);
 			for (const reason of reasons) {
 				reasonCounts.set(reason, (reasonCounts.get(reason) ?? 0) + 1);
 			}
@@ -351,11 +377,14 @@ export class Scheduler extends BaseImage {
 			return fail(`${prefix} ${counted.sort().join(", ")}.`);
 		}
 
-		const podCountsByNode = await this.nonSystemPodCountsByNode(ctx, candidateNames);
+		const podCount = (nodeName: string) =>
+			(podsByNode.get(nodeName) ?? []).filter(
+				(other) => !isSystemPod(other) && !other.metadata?.deletionTimestamp,
+			).length;
 		let bestName = candidateNames[0] ?? "";
-		let bestCount = podCountsByNode.get(bestName) ?? 0;
+		let bestCount = podCount(bestName);
 		for (const nodeName of candidateNames.slice(1)) {
-			const nodeCount = podCountsByNode.get(nodeName) ?? 0;
+			const nodeCount = podCount(nodeName);
 			if (nodeCount < bestCount) {
 				bestName = nodeName;
 				bestCount = nodeCount;
@@ -481,39 +510,33 @@ export class Scheduler extends BaseImage {
 		return false;
 	}
 
-	private async nonSystemPodCountsByNode(
-		ctx: ProcessContext,
-		nodeNames: string[],
-	): Promise<Map<string, number>> {
-		const counts = new Map<string, number>();
-		for (const nodeName of nodeNames) {
-			counts.set(nodeName, this.pendingBindingsByNode.get(nodeName) ?? 0);
-		}
-		const pods = (await ctx.api.corev1.listPodForAllNamespaces()).items;
-		for (const pod of pods) {
-			if (isSystemPod(pod) || !isScheduledActivePod(pod)) {
-				continue;
+	/**
+	 * The pods that take up room on each node: bound or about to be, and not
+	 * finished. One that is Terminating still counts, until it is gone.
+	 */
+	private async podsByNode(ctx: ProcessContext): Promise<Map<string, V1Pod[]>> {
+		const byNode = new Map<string, V1Pod[]>();
+		const add = (nodeName: string, pod: V1Pod) => {
+			const pods = byNode.get(nodeName);
+			if (pods) {
+				pods.push(pod);
+			} else {
+				byNode.set(nodeName, [pod]);
 			}
-			const nodeName = pod.spec?.nodeName ?? "";
-			if (!counts.has(nodeName)) {
-				continue;
+		};
+		const bound = new Set<string>();
+		for (const pod of (await ctx.api.corev1.listPodForAllNamespaces()).items) {
+			if (pod.spec?.nodeName && !isTerminalPod(pod)) {
+				bound.add(podKey(pod));
+				add(pod.spec.nodeName, pod);
 			}
-			counts.set(nodeName, (counts.get(nodeName) ?? 0) + 1);
 		}
-		return counts;
-	}
-
-	private reserveBinding(nodeName: string): void {
-		this.pendingBindingsByNode.set(nodeName, (this.pendingBindingsByNode.get(nodeName) ?? 0) + 1);
-	}
-
-	private releaseBinding(nodeName: string): void {
-		const count = this.pendingBindingsByNode.get(nodeName) ?? 0;
-		if (count <= 1) {
-			this.pendingBindingsByNode.delete(nodeName);
-			return;
+		for (const [key, { pod, nodeName }] of this.assumedPods) {
+			if (!bound.has(key)) {
+				add(nodeName, pod);
+			}
 		}
-		this.pendingBindingsByNode.set(nodeName, count - 1);
+		return byNode;
 	}
 }
 
@@ -521,11 +544,6 @@ function isSystemPod(pod: V1Pod): boolean {
 	return (pod.metadata?.namespace ?? "default") === "kube-system";
 }
 
-function isScheduledActivePod(pod: V1Pod): boolean {
-	return (
-		!!pod.spec?.nodeName &&
-		pod.status?.phase !== "Succeeded" &&
-		pod.status?.phase !== "Failed" &&
-		!pod.metadata?.deletionTimestamp
-	);
+function isTerminalPod(pod: V1Pod | undefined): boolean {
+	return pod?.status?.phase === "Succeeded" || pod?.status?.phase === "Failed";
 }

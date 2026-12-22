@@ -149,6 +149,20 @@ function lookupIP(_name: string): string[] {
 	return [];
 }
 
+/** What the machine under a node has, by resource name, such as `{ cpu: "4" }`. */
+export type NodeCapacity = { [resourceName: string]: string };
+
+// Models kubernetes/pkg/kubelet/nodestatus/setters.go MachineInfo. Nothing is set
+// aside for the system or for eviction, so all of it is allocatable to pods.
+export function machineInfo(capacity: NodeCapacity): Setter {
+	return async (_ctx, node) => {
+		node.status ??= {};
+		node.status.capacity = { ...capacity };
+		node.status.allocatable = { ...capacity };
+		return undefined;
+	};
+}
+
 // Models kubernetes/pkg/kubelet/nodestatus/setters.go VersionInfo.
 export function versionInfo(
 	versionInfoFunc: () => [versionInfo: CadvisorVersionInfo | undefined, err: Error | undefined],
